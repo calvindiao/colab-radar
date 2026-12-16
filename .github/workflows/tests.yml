@@ -8,7 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04  # Python 3.9 is unavailable on Ubuntu 26.04.
             python: "3.9"
             google: false
           - os: macos-latest
