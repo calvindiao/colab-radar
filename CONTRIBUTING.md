@@ -1,0 +1,28 @@
+# Contributing
+
+Start with the offline workflow. No Cloud project, GPU allocation, local Google login or LaunchAgent installation is needed for the tests.
+
+```sh
+python3 -B -m unittest discover -v
+./colab-radar demo
+./colab-radar plan --gpu A100,L4 --json
+```
+
+The OAuth flow test uses the optional Google dependencies and a mocked browser callback. It is skipped in a standard-library-only environment. For the complete suite, use a virtual environment with `.[google]` installed. Lint and format with `ruff check .` and `ruff format --check .`.
+
+## Code map
+
+| File in `colab_radar/` | Responsibility |
+| --- | --- |
+| `domain.py`, `store.py` | Typed state, account and allocation values, per-mode SQLite, event history and writer lock |
+| `engine.py` | Allocation intent, recovery, handoff, claim deadlines, guarded cleanup |
+| `sim.py` | Offline provider with a persistent virtual clock and synthetic outcomes |
+| `auth.py`, `google.py` | Optional desktop OAuth, Keychain and the public REST adapter |
+| `macos.py` | Notifications and per-user launchd registration |
+| `cli.py`, `display.py`, `menu.py` | Commands, stable JSON views and interactive launcher |
+
+Preserve one active task per mode, one remote writer and the claim barrier. Never turn an uncertain response into another creation. A read-only operation cannot create or delete a runtime. Tests should use synthetic inputs and a controlled clock. Include a regression test for any change to retry, cleanup, credential handling or output redaction.
+
+Before sharing, inspect the exact files to be published. Exclude personal records, downloaded client configuration, local notes, runtime artifacts and shell output containing identifiers. Use clean-room examples. Check source licenses before incorporating code.
+
+Before a public live release, demonstrate a same-runtime connection from both a human client and an authorized agent, an unclaimed idle release, active-session protection, workers resuming after sleep, notification behavior and recovery after a lost response. Record observed behavior separately from offline tests. Establish the distribution license and OAuth verification requirements before publishing.

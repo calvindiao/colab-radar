@@ -1,0 +1,45 @@
+# Local notes and assistant configuration
+HANDOFF*.md
+.claude/
+.codex/
+.DS_Store
+.vscode/
+.idea/
+# Local credentials and private state
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.db
+*.db-*
+*.plist
+*.pem
+*.key
+*.p12
+*.log
+*client_secret*.json
+*credentials*.json
+*oauth*.json
+*token*.json
+*.json
+*.jsonl
+*.ipynb
+*.csv
+*.har
+*.pkl
+*.safetensors
+*.pt
+*.onnx
+secrets/
+private/
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.ruff_cache/
+.coverage*
+.pytest_cache/

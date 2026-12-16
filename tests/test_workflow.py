@@ -1,0 +1,189 @@
+"""Exercise the live command path without a real Google connection or launchd."""
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from colab_radar import cli
+from colab_radar.google import Colab, Reply
+
+ROOT = Path(__file__).resolve().parents[1]
+KEY = {"variant": "VARIANT_GPU", "shape": "SHAPE_STANDARD", "accelerator": "A100"}
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.use(patch.dict(os.environ, {"HOME": temp.name}))
+        self.use(patch("socket.socket.connect", side_effect=AssertionError("Unexpected network access")))
+        self.clock = self.use(patch("time.time", return_value=1700000000))
+        self.session = SimpleNamespace(binding="synthetic", manage=True, headers=lambda: {})
+        self.use(patch.object(cli.auth, "GoogleSession", return_value=self.session))
+        self.use(patch.object(cli, "Colab", side_effect=lambda s: Colab(s, self.transport)))
+        self.use(
+            patch.object(
+                cli.macos,
+                "agent_status",
+                return_value=dict(
+                    supported=True, installed=True, loaded=True, conflict=False, current=True
+                ),
+            )
+        )
+        self.wake = self.use(patch.object(cli.macos, "wake_agent"))
+        self.alert = self.use(patch.object(cli.macos, "notify", return_value=True))
+        self.calls = []
+        self.removed = False
+        self.name = None
+        self.busy = False
+        self.heartbeat()
+
+    def use(self, ctx):
+        self.addCleanup(ctx.stop)
+        return ctx.start()
+
+    def heartbeat(self):
+        cli.data_root().mkdir(parents=True, exist_ok=True)
+        file = cli.data_root() / "worker.ok"
+        file.touch()
+        os.utime(file, (self.clock.return_value,) * 2)
+
+    def transport(self, method, url, headers, payload):
+        self.calls.append((method, url))
+        if url.endswith("/subscription"):
+            return Reply(200, {"tier": "SUBSCRIPTION_TIER_PRO"})
+        if url.endswith("/runtimespecs"):
+            return Reply(200, {"runtimeSpecs": [{"key": KEY, "eligible": True}]})
+        if url.endswith("/runtimes"):
+            return Reply(200, {})
+        if method == "POST":
+            self.assertIsNone(self.name)
+            self.name = "runtimes/" + url.split("runtimeId=")[1]
+            return Reply(200, {"name": "operations/test"})
+        info = {"url": "https://test.googleusercontent.com", "token": "not-real"}
+        runtime = {"name": self.name, "runtimeSpec": KEY, "connectionInfo": info}
+        if url.endswith("/operations/test"):
+            return Reply(200, {"done": True, "response": runtime})
+        if method == "DELETE":
+            self.assertTrue(url.endswith(self.name))
+            self.assertFalse(self.busy)
+            self.removed = True
+            return Reply(200, {})
+        if url.endswith(("/api/sessions", "/api/kernels")):
+            return Reply(200, [{"id": "external"}] if self.busy else [])
+        if self.removed:
+            return Reply(404, {"error": {"code": 404, "status": "NOT_FOUND"}})
+        self.assertTrue(url.endswith(self.name))
+        return Reply(200, runtime)
+
+    def invoke(self, *args, rc=0):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            ret = cli.main([*args, "--json"])
+        self.assertEqual(ret, rc, out.getvalue())
+        self.assertNotIn("not-real", out.getvalue())
+        self.assertNotIn("googleusercontent", out.getvalue())
+        return json.loads(out.getvalue())
+
+    def tick(self, seconds=0):
+        self.clock.return_value += seconds
+        self.assertEqual(cli.main(["_tick"]), 0)
+        return self.invoke("status")
+
+    def start(self):
+        t = self.invoke("wait", "--live", "--yes")
+        self.assertEqual(t["state"], "waiting")
+        self.assertEqual(t["attempts"], 0)
+        self.wake.assert_called_once()
+        self.assertFalse(self.calls)
+        self.assertEqual(self.tick()["state"], "creating")
+        self.assertEqual(self.tick(60)["state"], "ready")
+        self.assertEqual(self.alert.call_count, 1)
+        return t["task_id"]
+
+    def test_deferred_worker_with_cli_claim(self):
+        key = self.start()
+        self.clock.return_value += 599
+        self.assertEqual(self.invoke("claim", key)["state"], "claimed")
+        before = list(self.calls)
+        self.assertEqual(self.tick(1000)["state"], "claimed")
+        self.assertEqual(before, self.calls)
+        self.assertNotIn("runtime_name", self.invoke("status"))
+        self.assertEqual(self.invoke("handoff", key)["runtime_name"], self.name)
+
+    def test_deferred_worker_releases_once(self):
+        key = self.start()
+        self.clock.return_value += 600
+        self.assertEqual(self.invoke("claim", key, rc=2)["error_code"], "claim_closed")
+        self.assertEqual(self.tick()["state"], "released")
+        self.assertEqual(self.tick(9000)["state"], "released")
+        self.assertEqual([method for method, _ in self.calls if method != "GET"], ["POST", "DELETE"])
+
+    def test_active_session_is_protected(self):
+        self.start()
+        self.busy = True
+        self.assertEqual(self.tick(660)["state"], "protected")
+        self.assertFalse(self.removed)
+
+    def test_cancel_deferred_start_before_worker_runs(self):
+        t = self.invoke("wait", "--live", "--yes")
+        self.invoke("cancel", t["task_id"])
+        self.assertEqual(self.tick()["state"], "cancelled")
+        self.assertFalse(self.calls)
+
+    def test_no_live_commands_without_recent_heartbeat(self):
+        self.clock.return_value += 180
+        self.assertEqual(self.invoke("wait", "--live", "--yes", rc=2)["error_code"], "agent_required")
+        self.wake.assert_not_called()
+        self.assertFalse(self.calls)
+
+    def test_read_scope_never_arms_worker(self):
+        self.session.manage = False
+        self.assertEqual(self.invoke("wait", "--live", "--yes", rc=2)["error_code"], "manage_required")
+        self.wake.assert_not_called()
+        self.assertFalse(self.calls)
+
+    def test_changed_login_after_start(self):
+        self.invoke("wait", "--live", "--yes")
+        self.session.binding = "different"
+        self.assertEqual(self.tick()["error_code"], "account_changed")
+        self.assertFalse(self.calls)
+
+    def test_simulation_has_fixed_clock_between_processes(self):
+        t = self.invoke("wait", "--simulate")
+        self.clock.return_value += 9000
+        self.invoke("advance", "599", "--simulate")
+        self.assertTrue(self.invoke("status", "--simulate")["claimable"])
+        self.assertEqual(self.invoke("claim", t["task_id"], "--simulate")["state"], "claimed")
+
+    def test_interactive_menu_simulation_from_another_directory(self):
+        env = {**os.environ, "HOME": str(self.home)}
+        result = subprocess.run(
+            [str(ROOT / "Colab Radar.command")],
+            cwd=self.home,
+            env=env,
+            input="2\nA100,L4\n2\n6\n600\n4\n6\n600\nq\n",
+            capture_output=True,
+            text=True,
+            timeout=12,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("READY  ·  L4", result.stdout)
+        self.assertIn("已接手", result.stdout)
+        self.assertFalse((cli.data_root() / "google").exists())
+
+    def test_menu_live_requires_explicit_consent(self):
+        # A switch to the Google pane alone must never issue a request.
+        fake = io.StringIO("g\n2\nA100\nq\n")
+        with patch("sys.stdin", fake), redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["menu"]), 0)
+        self.assertFalse(self.calls)
+        self.wake.assert_not_called()

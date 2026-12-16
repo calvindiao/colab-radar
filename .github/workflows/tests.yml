@@ -1,0 +1,38 @@
+name: Offline checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.9"
+            google: false
+          - os: macos-latest
+            python: "3.12"
+            google: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install optional Google libraries and linter
+        if: matrix.google
+        run: python -m pip install '.[google]' 'ruff==0.17.7'
+      - name: Run offline tests and examples
+        run: |
+          python -B -m unittest discover -v
+          ./colab-radar demo
+          ./colab-radar plan --gpu A100,L4 --json
+      - name: Check source
+        if: matrix.google
+        run: |
+          ruff check .
+          ruff format --check .
