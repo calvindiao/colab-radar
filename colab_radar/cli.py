@@ -72,7 +72,7 @@ def parser():
     add("advance", "move a simulation forward and run one check").add_argument("seconds", type=int)
     add("reset-demo", "close the current simulated record without touching Google")
     login = add("login", "authorize your own desktop OAuth client in a browser")
-    login.add_argument("--client", required=True, type=Path, metavar="FILE")
+    login.add_argument("--client", type=Path, metavar="FILE", help="override the configured desktop client")
     login.add_argument("--manage", action="store_true", help="manage runtimes, including deletion")
     login.add_argument("--quota-project", help="optional Google Cloud quota project ID")
     add("logout", "remove local credentials from Keychain")
@@ -237,7 +237,7 @@ def _mutate(args, db):
         if active and not (cmd == "login" and active.state == "review"):
             raise Fault("active_task")
         if cmd == "login":
-            auth.login(args.client, args.manage, args.quota_project)
+            auth.login(args.client or auth.configured_client(), args.manage, args.quota_project)
             return {"authorized": True, "scope": "manage" if args.manage else "read-only"}
         auth.logout()
         return {"local_credentials_removed": True}

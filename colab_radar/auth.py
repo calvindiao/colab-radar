@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import secrets
 import sys
 from pathlib import Path
 
 from .domain import Fault
+from .store import data_root
 
 SERVICE = "dev.colab-radar.oauth"
 KEY = "desktop"
@@ -30,6 +32,26 @@ def _vault():
         raise Fault("google_extra_required") from None
     except Exception:
         raise Fault("keychain_unavailable") from None
+
+
+def default_client() -> Path:
+    return data_root() / "desktop-client.json"
+
+
+def configured_client() -> Path:
+    """Never implicitly trust a client supplied by a checkout or another user."""
+    path = default_client()
+    if path.is_symlink() or path.parent.is_symlink():
+        raise Fault("unsafe_storage")
+    if not path.exists():
+        raise Fault("client_required")
+    for entry, mask in ((path.parent, 0o022), (path, 0o077)):
+        info = entry.stat()
+        if info.st_uid != os.getuid() or info.st_mode & mask:
+            raise Fault("unsafe_storage")
+    if not path.is_file():
+        raise Fault("invalid_client")
+    return path
 
 
 def _client(path: Path) -> dict:
@@ -72,7 +94,7 @@ def login(path: Path, manage: bool, quota_project: str | None) -> None:
             prompt="consent select_account",
         )
         granted = credentials.granted_scopes or credentials.scopes or []
-        if scope not in granted or not credentials.refresh_token:
+        if set(granted) != {scope} or not credentials.refresh_token:
             raise Fault("scope_denied")
         record = {
             "binding": secrets.token_hex(16),

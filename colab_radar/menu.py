@@ -6,6 +6,7 @@ import shlex
 from contextlib import closing
 from datetime import datetime
 
+from .auth import default_client
 from .domain import Fault
 from .store import Store, data_root
 
@@ -96,6 +97,9 @@ def menu(run):
         if not sim:
             choices["8"] = tr("登录或退出 Google", "Google login or logout")
             choices["9"] = tr("测试 Mac 通知", "Test Mac notification")
+        choices["S"] = tr(
+            "用 Google 登录并查看显卡资格（只读）", "Sign in with Google and check GPUs (read only)"
+        )
         for k, v in choices.items():
             print(f"   {k}  {v}")
         switch = tr("切换到 Google", "Switch to Google") if sim else tr("回到模拟", "Back to simulation")
@@ -105,6 +109,10 @@ def menu(run):
             return 0
         if key == "l":
             chinese = not chinese
+        elif key == "s":
+            if run(["login"]) == 0:
+                sim = False
+                run(["account"])
         elif key == "g":
             sim = not sim
         elif key == "1":
@@ -184,6 +192,9 @@ def menu(run):
             if action == "3":
                 run(["logout"])
             if action in ("1", "2"):
+                if default_client().exists():
+                    run(["login", "--manage"] if action == "2" else ["login"])
+                    continue
                 raw = input(
                     tr(
                         "  拖入 OAuth 桌面客户端 JSON 文件，回车确认  ",

@@ -315,3 +315,10 @@ class AuthTests(unittest.TestCase):
                 self.assertFalse(auth.GoogleSession().manage)
                 with self.assertRaisesRegex(Fault, "scope_denied"):
                     auth.login(path, True, None)
+                with patch.object(InstalledAppFlow, "run_local_server") as extra:
+                    extra.return_value = SimpleNamespace(
+                        granted_scopes=[auth.READ, auth.MANAGE], refresh_token=EXAMPLE
+                    )
+                    with self.assertRaisesRegex(Fault, "scope_denied"):
+                        auth.login(path, False, None)
+                vault.return_value.set_password.assert_called_once()

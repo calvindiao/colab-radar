@@ -36,7 +36,7 @@ cd colab-radar
 > [Google 的规格接口](https://developers.google.com/colab/api/reference/rest/v1beta/runtimespecs/list)能查账号可以申请哪些显卡，不能查实时库存。**分配成功就可能开始消耗计算单元（CU）**，即使你没看到通知。
 
 1. 按[环境配置](google.md)安装可选依赖，在自己的 Google Cloud 项目中启用 Colab API，创建桌面 OAuth 客户端。把下载的 JSON 保存在仓库之外。
-2. 在菜单按 **G → 8 → 1**，把客户端 JSON 拖进终端，按回车后在浏览器中完成只读授权。按 **1** 查看 Colab 订阅等级和可申请的 GPU。下次打开菜单按 **G → 1** 即可复用登录。
+2. 按[首次配置说明](google.md#read-only-first)保存桌面客户端。双击 **Sign in with Google.command** 或在菜单按 **S**，在浏览器只读授权后自动查看订阅等级和可申请的 GPU。下次打开菜单按 **G → 1** 可复用登录。这里显示的是 Colab 返回的订阅等级。它不能确认 Google AI 套餐、实时库存、剩余 CU 或显存容量。
 3. 用 `./colab-radar plan --gpu A100` 在本地预览。默认只等 A100。仅在确实接受两种型号时才填 `A100,L4`。当前只申请标准配置。主机内存规格无法说明 GPU 显存有多大。
 
 每轮最多等待 **2 小时**，最多申请 **12 次**，两次申请至少间隔 **10 分钟**。限流后间隔会延长。多卡模式按尝试次数轮换型号。分配后另有最多 **10 分钟**的接手时间，请以通知或 `claim_by` 为准。

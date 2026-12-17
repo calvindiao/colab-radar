@@ -269,3 +269,55 @@ class CommandTests(unittest.TestCase):
             rows = con.execute("SELECT data FROM tasks").fetchall()
             self.assertNotIn("access_token", str(rows))
         self.assertFalse((cli.data_root() / "google").exists())
+
+    def test_default_login_uses_only_private_desktop_client(self):
+        client = cli.auth.default_client()
+        with patch.object(cli.auth, "login") as login:
+            self.assertEqual(self.cmd("login", rc=2)["error_code"], "client_required")
+            client.write_text("{}")
+            client.chmod(0o644)
+            self.assertEqual(self.cmd("login", rc=2)["error_code"], "unsafe_storage")
+            login.assert_not_called()
+            client.chmod(0o600)
+            self.assertEqual(self.cmd("login")["scope"], "read-only")
+            login.assert_called_once_with(client, False, None)
+            self.cmd("login", "--client", "custom", "--manage")
+            login.assert_called_with(Path("custom"), True, None)
+            client.unlink()
+            client.symlink_to(self.home / "other")
+            self.assertEqual(self.cmd("login", rc=2)["error_code"], "unsafe_storage")
+            self.assertEqual(login.call_count, 2)
+
+    def test_shortcut_checks_account_only_after_sign_in(self):
+        from colab_radar.menu import menu
+
+        for rc in (0, 2):
+            commands = []
+
+            def run(args, result=rc, log=commands):
+                log.append(args)
+                return result
+
+            with patch("builtins.input", side_effect=["S", "q"]), redirect_stdout(io.StringIO()):
+                self.assertEqual(menu(run), 0)
+            self.assertEqual(commands, [["login"], ["account"]] if rc == 0 else [["login"]])
+
+    def test_finder_login_never_requests_a_runtime(self):
+        import shutil
+
+        shortcut = self.home / "Sign in with Google.command"
+        shutil.copy(ROOT / shortcut.name, shortcut)
+        stub = self.home / "colab-radar"
+        stub.write_text('#!/bin/sh\necho "$@"\nexit "$RESULT"\n')
+        stub.chmod(0o700)
+        for rc in (0, 2):
+            result = subprocess.run(
+                [str(shortcut)],
+                input="",
+                capture_output=True,
+                text=True,
+                env={**os.environ, "RESULT": str(rc)},
+                timeout=5,
+            )
+            self.assertEqual(result.stdout.splitlines(), ["login", "account"] if not rc else ["login"])
+            self.assertEqual(result.returncode, rc)

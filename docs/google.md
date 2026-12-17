@@ -15,15 +15,25 @@ For an environment with uv, `uv venv --python 3.12 .venv` and `uv pip install --
 1. Use your own [Google Cloud project](https://console.cloud.google.com/) and enable the [Colab API](https://developers.google.com/colab/api/reference/rest), service `colaboratory.googleapis.com`. Check project quotas and access requirements. This is the consumer Colab API.
 2. Configure Google Auth Platform branding, audience, test users if applicable, and data access. The proposed app display name is **GPU Radar for Google Colab**. Do not imply affiliation with Google. See [Google's branding guidance](https://support.google.com/cloud/answer/15549049).
 3. Create a [Desktop OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app). Keep the downloaded JSON outside this checkout. Authorize in your system browser. The app uses a random local callback port, state and PKCE. It stores the refresh credential in the macOS login Keychain. Do not paste credentials into a chat, issue, shell command or log.
-4. Replace the example file path below. Only supply `--quota-project PROJECT_ID` on login if your project requires it and your account can use it.
+4. On your Mac, install the desktop client once outside the repository. Use the downloaded file in place of the example path. The commands below preserve any existing configuration.
 
 ```sh
-./colab-radar login --client /path/to/desktop-client.json
+config="$HOME/Library/Application Support/Colab Radar"
+mkdir -p "$config"
+if [ ! -e "$config/desktop-client.json" ] && [ ! -L "$config/desktop-client.json" ]; then
+    install -m 600 /path/to/desktop-client.json "$config/desktop-client.json"
+fi
+```
+
+Double-click **Sign in with Google.command** or press **S** in the menu. The browser opens for read-only authorization. After approval, Radar checks eligibility. Use **G → 1** from the offline menu to check again without signing in. For a one-time override, use `login --client FILE`. Only supply `--quota-project PROJECT_ID` on login if your project requires it and your account can use it.
+
+```sh
+./colab-radar login
 ./colab-radar account
 ./colab-radar plan --gpu A100
 ```
 
-The initial scope is `https://www.googleapis.com/auth/colaboratory.readonly`. The [subscription](https://developers.google.com/colab/api/reference/rest/v1beta/TopLevel/getSubscription) and [eligible GPU specs](https://developers.google.com/colab/api/reference/rest/v1beta/runtimespecs/list) are queried separately. An eligible model can still be unavailable. The public interface does not provide a CU balance. External OAuth projects in Testing can issue [refresh tokens that expire after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
+The initial scope is `https://www.googleapis.com/auth/colaboratory.readonly`. The [subscription](https://developers.google.com/colab/api/reference/rest/v1beta/TopLevel/getSubscription) and [eligible GPU specs](https://developers.google.com/colab/api/reference/rest/v1beta/runtimespecs/list) are queried separately. The tier describes the Colab subscription. It does not identify the Google AI plan. An eligible model can still be unavailable, and HIGHMEM does not establish GPU memory capacity. The public interface does not provide a CU balance. External OAuth projects in Testing can issue [refresh tokens that expire after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
 
 ## Supervised live test only
 
@@ -32,7 +42,7 @@ This code path has been exercised with controlled API responses. Do not assume a
 Management requires `https://www.googleapis.com/auth/colaboratory`, including for [listing runtimes](https://developers.google.com/colab/api/reference/rest/v1beta/runtimes/list). This permission covers other runtimes in your account. Local checks limit which instance Radar will release. Sign in with management access only for a supervised test.
 
 ```sh
-./colab-radar login --client /path/to/desktop-client.json --manage
+./colab-radar login --manage
 ./colab-radar notify-test
 ./colab-radar agent install
 ./colab-radar agent status

@@ -30,6 +30,8 @@ A100 full, L4 accepted    creating → ready → claimed
 
 Prefer a menu? Open **Colab Radar.command** in Finder. Press **L** for English, then **1** for the demo.
 
+After [Google setup](docs/google.md#read-only-first), double-click **Sign in with Google.command** or press **S** in the menu for read-only sign-in and eligibility.
+
 ## Choose a mode
 
 | Goal | Where to start | Result |

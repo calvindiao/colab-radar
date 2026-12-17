@@ -27,7 +27,8 @@ ACTIONS = {
 HINTS = {
     "already_running": "One task is still open. Run status first.",
     "manage_required": "Sign in with login --manage to request runtime management.",
-    "login_required": "Run login --client /path/to/desktop-client.json to sign in.",
+    "login_required": "Run colab-radar login to sign in with Google.",
+    "client_required": "Set up a desktop client once (docs/google.md) or use login --client FILE.",
     "google_extra_required": "Install the optional Google dependencies. See the setup guide.",
     "mac_required": "Google login and Keychain storage require macOS.",
     "invalid_client": "Use the downloaded Desktop OAuth client JSON outside the repository.",
@@ -125,7 +126,7 @@ def render(data, as_json=False):
             print(f"  {name:<24}  {' → '.join(states)}")
         print(f"\n  Try  {command} wait --simulate  to control a simulated task.")
     elif "specs" in data:
-        print(f"  Tier {data['tier']}  ·  {data['scope']}  ·  inventory unknown")
+        print(f"  Colab tier {data['tier']}  ·  {data['scope']}  ·  inventory unknown")
         for item in data["specs"]:
             label = "eligible" if item["eligible"] else "not eligible"
             print(f"  {item['gpu']:<12} {item['shape']:<12} {label}")
