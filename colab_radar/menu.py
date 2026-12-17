@@ -11,6 +11,9 @@ from .domain import Fault
 from .store import Store, data_root
 
 LABELS = {
+    "watching": "只读监看已有实例",
+    "found": "已发现外部实例",
+    "connected": "客户端已报告连接",
     "waiting": "等待下次申请",
     "creating": "正在核实申请",
     "ready": "等待接手",
@@ -66,7 +69,18 @@ def menu(run):
                         f"  Claim by {when}. End claimed runtimes manually.",
                     )
                 )
-            if t.state == "claimed" and not sim:
+            if t.state == "watching":
+                print(
+                    tr("  只检查已分配的显卡，不创建或释放实例。", "  Read-only. No allocation or release.")
+                )
+            if t.external_ref:
+                print(
+                    tr(
+                        "  外部实例，请在原客户端管理。",
+                        "  Manage this external runtime in its original client.",
+                    )
+                )
+            elif t.state in ("claimed", "connected") and not sim:
                 print(
                     tr(
                         "  自动释放已取消。请用原实例，结束时手动释放。",
@@ -97,6 +111,16 @@ def menu(run):
         if not sim:
             choices["8"] = tr("登录或退出 Google", "Google login or logout")
             choices["9"] = tr("测试 Mac 通知", "Test Mac notification")
+        if t and (t.kind == "watch" or t.external_ref):
+            choices.pop("4")
+            if t.state != "watching":
+                choices.pop("5")
+        choices["D"] = tr("查看已有显卡（只读）", "Discover assigned GPUs (read only)")
+        choices["W"] = tr("监看已有显卡（不申请）", "Watch assignments without requesting a GPU")
+        if not sim:
+            choices.pop("6")
+        if t and t.state in ("found", "claimed", "connected"):
+            choices["H"] = tr("核对原实例，显示私有标识", "Verify handoff and show private ID")
         choices["S"] = tr(
             "用 Google 登录并查看显卡资格（只读）", "Sign in with Google and check GPUs (read only)"
         )
@@ -107,6 +131,8 @@ def menu(run):
         key = input("\n  › ").lower().strip()
         if key in ("q", "quit", "exit"):
             return 0
+        if key.upper() not in choices and key not in ("l", "g", "6"):
+            continue
         if key == "l":
             chinese = not chinese
         elif key == "s":
@@ -115,6 +141,19 @@ def menu(run):
                 run(["account"])
         elif key == "g":
             sim = not sim
+        elif key == "d":
+            run(["discover", *flags])
+        elif key == "w":
+            print(
+                tr(
+                    "  每 5 分钟只读检查一次，最多 5 小时。只监看账号已有实例，不申请、不释放。",
+                    "  Read-only checks every 5 minutes for up to 5 hours. No allocation or release.",
+                )
+            )
+            gpu = input(tr("  目标型号 [A100]  ", "  GPU targets [A100]  ")).strip() or "A100"
+            run(["watch", "--gpu", gpu, *(["--simulate", "--scenario", "appears"] if sim else [])])
+        elif key == "h" and t and t.state in ("found", "claimed", "connected"):
+            run(["handoff", t.task_id, *flags])
         elif key == "1":
             run(["demo"] if sim else ["account"])
         elif key == "2":
@@ -154,7 +193,7 @@ def menu(run):
         elif key == "4":
             run(["claim", t.task_id, *flags])
         elif key == "5":
-            action = "cancel" if t.state in ("waiting", "creating") else "release"
+            action = "cancel" if t.state in ("watching", "waiting", "creating") else "release"
             if (
                 sim
                 or input(
@@ -165,7 +204,10 @@ def menu(run):
                 run([action, t.task_id, *flags])
         elif key == "6":
             if sim:
-                seconds = input(tr("  推进秒数 [600]  ", "  Advance seconds [600]  ")).strip() or "600"
+                step = "300" if t.kind == "watch" else "600"
+                seconds = (
+                    input(tr(f"  推进秒数 [{step}]  ", f"  Advance seconds [{step}]  ")).strip() or step
+                )
                 run(["advance", seconds, *flags])
             else:
                 run(["handoff", t.task_id])

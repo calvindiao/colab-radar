@@ -193,11 +193,37 @@ class GoogleTests(unittest.TestCase):
         for data in (
             {"runtimes": None},
             {"runtimes": [], "nextPageToken": "more"},
+            {"runtimes": [DETAIL, DETAIL]},
+            {"runtimes": [None]},
+            {"runtimes": [dict(DETAIL, name="runtimes/../untrusted")]},
+            {"runtimes": [dict(DETAIL, runtimeSpec=None)]},
+            {"runtimes": [dict(DETAIL, runtimeSpec=dict(KEY, shape="UNKNOWN"))]},
+            {"runtimes": [dict(DETAIL, runtimeSpec=dict(KEY, accelerator=None))]},
             {"error": {"code": 500}},
         ):
             self.send.return_value = Reply(200, data)
             with self.assertRaises(Fault):
                 self.c.has_instances()
+
+    def test_inventory_lists_external_hardware_without_widening_management_permissions(self):
+        name = "runtimes/external-example"
+        self.send.return_value = Reply(
+            200,
+            {
+                "runtimes": [
+                    {"name": "runtimes/cpu", "runtimeSpec": {"variant": "VARIANT_CPU"}},
+                    dict(DETAIL, name=name, runtimeSpec=dict(KEY, shape="SHAPE_HIGHMEM")),
+                ]
+            },
+        )
+        inventory = self.c.inventory()
+        self.assertEqual(inventory.total, 2)
+        self.assertEqual(inventory.gpus, (Runtime(name, Spec("A100", "HIGHMEM")),))
+        self.assertNotIn(EXAMPLE, repr(inventory))
+        for action in (self.c.get, self.c.delete):
+            with self.assertRaises(Fault):
+                action(name)
+        self.send.assert_called_once()
 
     def test_contract_from_account_to_cleanup_no_secrets_on_disk(self):
         now = [1000]

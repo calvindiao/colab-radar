@@ -9,6 +9,9 @@ from pathlib import Path
 from .domain import Task, iso
 
 ACTIONS = {
+    "watching": "Listening for an existing assignment. This watch never creates or releases a runtime.",
+    "found": "External runtime. Use handoff to verify it. The original owner remains responsible for cleanup.",
+    "connected": "The client reported a connection. End the runtime in the original client when finished.",
     "waiting": "Waiting for the next eligible attempt. Cancel to stop.",
     "creating": "Checking the original request. Do not create another runtime.",
     "ready": "Claim to take responsibility for the runtime, or release to decline.",
@@ -25,6 +28,20 @@ ACTIONS = {
 }
 
 HINTS = {
+    "cli_missing": "Install google-colab-cli and run colab sessions once, or select --source api.",
+    "cli_untrusted": "Check the colab executable path, owner and permissions. Start a fresh watch after reinstalling.",
+    "cli_timeout": "The Colab CLI timed out. Check its login and network before starting a new watch.",
+    "cli_preference": "Set COLAB_CLI_PUBLIC_API to true or false, or unset it to use the CLI settings.",
+    "cli_output": "Unrecognized Colab CLI output. No assignment was inferred.",
+    "cli_unavailable": "Run colab sessions in a private terminal and check the CLI version and login.",
+    "cli_login": "Sign in with colab sessions in a private terminal. Do not paste authorization codes here.",
+    "invalid_watch": "Use a 5–300 minute read interval and a 1–300 minute watch duration.",
+    "invalid_ref": "Choose the full reference from discover.",
+    "multiple_matches": "Several runtimes match. Run discover, then watch --once --ref REF.",
+    "external_runtime": "A watch cannot claim or delete an external runtime. Use the original client.",
+    "runtime_changed": "The original runtime or its configuration changed. Check the original client.",
+    "invalid_receipt": "Pipe one JSON record with runtime_name, gpu and memory_mib from the connected client.",
+    "receipt_mismatch": "Client report does not match the original runtime. Verify the connection.",
     "already_running": "One task is still open. Run status first.",
     "manage_required": "Sign in with login --manage to request runtime management.",
     "login_required": "Run colab-radar login to sign in with Google.",
@@ -81,13 +98,25 @@ def snapshot(task: Task, now: float) -> dict:
         action = "Claim window closed. Release checks are pending."
     elif task.cancelling and task.state == "creating":
         action = "Cancelled. Still checking the original request for a late allocation."
+    elif task.kind == "watch" and task.state == "expired":
+        action = "Watch finished without a matching assignment. No runtime was requested."
     return {
         "task_id": task.task_id,
+        "kind": task.kind,
+        "source": task.source,
+        "external": bool(task.external_ref),
+        "ref": task.external_ref,
+        "shape": task.shape,
+        "connection_reported_at": iso(task.confirmed_at),
+        "connection_notification_submitted": task.report_notified,
+        "client_memory_mib": task.memory_mib,
+        "scans": task.checks if task.kind == "watch" else None,
+        "scan_limit": task.limit if task.kind == "watch" else None,
         "state": task.state,
         "targets": task.targets,
         "gpu": task.gpu,
         "attempts": task.attempts,
-        "attempt_limit": task.limit,
+        "attempt_limit": task.limit if task.kind == "wait" else 0,
         "claim_by": iso(task.claim_by),
         "wait_until": iso(task.deadline),
         "next_attempt_at": iso(task.next_at) if task.state == "waiting" else None,
@@ -125,6 +154,13 @@ def render(data, as_json=False):
         for name, states in data["steps"].items():
             print(f"  {name:<24}  {' → '.join(states)}")
         print(f"\n  Try  {command} wait --simulate  to control a simulated task.")
+    elif "assigned_count" in data:
+        print(f"  Assigned runtimes: {data['assigned_count']}  ·  source: {data['source']}  ·  read only")
+        for gpu in data["gpus"]:
+            marker = "match" if gpu["matches"] else "other"
+            print(f"  {gpu['gpu']:<12} {gpu['shape']:<12} {gpu['ref']}  {marker}")
+        if not data["gpus"]:
+            print("  No assigned GPUs seen. This is not a capacity check.")
     elif "specs" in data:
         print(f"  Colab tier {data['tier']}  ·  {data['scope']}  ·  inventory unknown")
         for item in data["specs"]:
@@ -139,15 +175,29 @@ def render(data, as_json=False):
         print("  Claim  10 min after allocation. Unclaimed idle runtimes are checked for release.")
         print("  Preview only. No allocation. Live requests may consume compute units immediately.")
     elif "task_id" in data:
-        print(
-            f"  {data['state'].upper()}  ·  {data['gpu'] or '—'}  ·  {data['task_id']}"
-            f"  ·  attempt {data['attempts']}/{data['attempt_limit']}"
+        counter = (
+            f"scan {data['scans']}/{data['scan_limit']}"
+            if data["kind"] == "watch"
+            else f"attempt {data['attempts']}/{data['attempt_limit']}"
         )
+        print(f"  {data['state'].upper()}  ·  {data['gpu'] or '—'}  ·  {data['task_id']}  ·  {counter}")
+        if data.get("external"):
+            print(f"  External  {data['ref']}  ·  {data['source']}  ·  no automatic release")
+            if data["state"] == "found" and not data["notification_submitted"]:
+                print("  Notification not submitted. Check status manually.")
+        if data.get("client_memory_mib"):
+            print(
+                f"  Client reported  {data['client_memory_mib']} MiB  ·  {local_time(data['connection_reported_at'])}"
+            )
+            if data.get("connection_notification_submitted") is False:
+                print("  Connection recorded. The notification could not be submitted.")
         if data.get("error_code"):
             code = data["error_code"]
             print(f"  {code}  {HINTS.get(code, '')}")
         if data.get("next_attempt_at"):
             print("  Next attempt  " + local_time(data["next_attempt_at"]))
+        elif data["state"] == "watching":
+            print("  Next check    " + local_time(data["next_check_at"]))
         if data.get("claimable"):
             print("  Claim by      " + local_time(data["claim_by"]))
             flag = " --simulate" if simulated else ""
@@ -160,7 +210,8 @@ def render(data, as_json=False):
             print("  Runtime  " + data["runtime_name"])
         print("  " + data["next_action"])
         if simulated and data.get("next_check_at"):
-            print(f"  Simulated time controls  ·  {command} advance 600 --simulate")
+            delay = 300 if data["kind"] == "watch" else 600
+            print(f"  Simulated time controls  ·  {command} advance {delay} --simulate")
     else:
         for key, value in data.items():
             if key not in ("mode", "type", "schema_version"):

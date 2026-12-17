@@ -1,6 +1,39 @@
 # Google and macOS setup
 
-The source launcher automatically uses `.venv/bin/python` when present. The optional Google dependencies are only needed for account access and supervised live tests. From a fresh checkout on macOS, with a current Python and a trusted copy of the code, run
+## Watch existing assignments
+
+Choose this path if a browser, notebook or training tool is already requesting a GPU. Only that client should request it. Radar can use a signed-in [Google Colab CLI](https://github.com/googlecolab/google-colab-cli) without a Radar OAuth client.
+
+1. If needed, follow Google's installation instructions. For example, with uv, run `uv tool install google-colab-cli --python 3.12`. Skip installation if you already have the CLI.
+2. In a private terminal, run `colab sessions` to sign in or verify the CLI. Keep the account unchanged during the watch. The CLI and Radar can be signed in to different accounts.
+3. From the Radar checkout, run `./colab-radar discover --gpu A100` to see existing assignments. This does not create a task. Use `./colab-radar watch --once --gpu A100` for a single check with a notification and a handoff task. An empty result ends that task as `expired`.
+
+For background checks, install the per-user worker once. Verify its heartbeat and test notifications before starting.
+
+```sh
+./colab-radar agent install
+./colab-radar agent status
+./colab-radar notify-test
+./colab-radar watch --gpu A100 --interval-minutes 5 --max-minutes 300
+./colab-radar status
+```
+
+The worker starts checking as soon as it runs. It makes at most 60 scans on the default schedule. Sleep can delay a scan or reduce the total. Checks never catch up in a burst. `cancel TASK_ID` ends an active watch locally. No watch requests, keeps alive or ends a runtime. Any charges for an existing runtime continue.
+
+On `found`, use `./colab-radar handoff TASK_ID` in private to recheck the assignment. The [agent guide](agents.md#report-a-connection) explains how to record a connection. If several assignments match the first available model, inspect `discover` and use `watch --once --ref REF` with the same source and GPU. The ref is a local comparison key. It cannot authorize access.
+
+### How Radar lists runtimes
+
+| Source | Login | Behavior |
+| --- | --- | --- |
+| `--source cli` (default) | Google's CLI | Runs `colab sessions` with a temporary session file. Uses the CLI backend setting or an explicit `COLAB_CLI_PUBLIC_API` preference from watch startup. |
+| `--source api` | Radar with management scope | Reads the [runtimes list](https://developers.google.com/colab/api/reference/rest/v1beta/runtimes/list) through the public API. Both discovery commands perform reads only. |
+
+The CLI adapter was tested with version 0.8.1. The CLI handles sign-in and may refresh its own credentials. Radar never reads its tokens or edits the training client's session list. The isolated list may show unnamed endpoints. Radar does not run a login prompt interactively. A denied request, timeout or unrecognized output stops the watch. Check the CLI login and version in a private terminal before retrying. Radar never switches backends to work around a refusal.
+
+## Set up Radar OAuth
+
+Use this separate setup for `account`, `--source api` or supervised GPU requests. The source launcher automatically uses `.venv/bin/python` when present. From a fresh checkout on macOS, with a current Python and a trusted copy of the code, run
 
 ```sh
 python3 -m venv .venv
@@ -59,18 +92,20 @@ Start with one explicit attempt. Review the summary before typing `WAIT`. No liv
 ./colab-radar events --follow
 ```
 
-Exit the event stream with Control-C. This does not stop a task. The worker owns the remote request even if the terminal exits. A task may stop because a model is ineligible, a runtime already exists, a quota was reached, or the service returned an ambiguous response. The project does not use private APIs, rotate accounts, simulate activity, run training code or bypass usage limits.
+Exit the event stream with Control-C. This does not stop a task. The worker owns the remote request even if the terminal exits. A task may stop because a model is ineligible, a runtime already exists, a quota was reached, or the service returned an ambiguous response. Radar uses the public REST API for allocation and cleanup. It does not rotate accounts, simulate activity, run training code or bypass usage limits.
 
 ## Handoff
 
-Only use `claim TASK_ID` on a ready task. The first successful claim cancels automatic release. Run `handoff TASK_ID` to verify the resource and display its exact name. This read-only step does not create a session or print any proxy URL or token.
+Only use `claim TASK_ID` on a `ready` task. The first successful claim cancels automatic release. For `found`, skip the claim. Run `handoff TASK_ID` to verify the resource and display its exact identifier. This read-only step does not create a session or print any proxy URL or token.
 
-A same-account client can use its own authorization to look up the exact resource. For example, a client with [Google's official Colab MCP](https://developers.google.com/colab/api/reference/mcp) can use [create_session](https://developers.google.com/colab/api/reference/mcp/tools_list/create_session) on the claimed runtime. Do not create another runtime if attachment fails. Use the original client's controls to end the claimed runtime when done. No browser deep link is assumed.
+For a public API resource name, a same-account client can use its own authorization to look up that resource. For example, a client with [Google's official Colab MCP](https://developers.google.com/colab/api/reference/mcp) can use [create_session](https://developers.google.com/colab/api/reference/mcp/tools_list/create_session) on the claimed runtime. A CLI endpoint is a different identifier. Match it in the original client. Do not create another runtime if attachment fails. Use the original client's controls to end the runtime when done. No browser deep link is assumed.
 
 ## Recovery
 
 | Situation | Action |
 | --- | --- |
+| Watching or found | Cancel an active watch with `cancel TASK_ID`. For `found`, inspect and manage the runtime in the original client. |
+| Connection reported | Check the original client for current activity. The report only records a point in time. |
 | Still waiting | `cancel TASK_ID` stops future attempts. A pending request must be reconciled even after cancellation. |
 | Ready and unclaimed | `release TASK_ID` requests a checked release. Deleting a runtime loses the files and sessions on it. |
 | Claimed or activity detected | Check your client directly. Automatic deletion is disabled. |

@@ -198,6 +198,33 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.due(2400).state, "stopped")
         self.assertEqual(self.remote.create.call_count, 3)
 
+    def test_only_capacity_advances_the_target_list(self):
+        self.remote.create.side_effect = [Fault("rate_limit"), Fault("capacity"), Fault("quota")]
+        self.assertEqual(self.radar.start("A100,L4").gpu, "A100")
+        self.assertEqual(self.due(1200).gpu, "A100")
+        self.assertEqual(self.due(600).gpu, "L4")
+        self.assertEqual([c.args[0].gpu for c in self.remote.create.call_args_list], ["A100", "A100", "L4"])
+
+    def test_wait_finds_assignment_before_creating(self):
+        self.wire("external")
+        t = self.radar.start()
+        self.assertEqual((t.state, t.gpu, t.attempts), ("found", "A100", 0))
+        self.assertTrue(t.external_ref)
+        self.assertIsNone(t.claim_by)
+        for action in (lambda: self.radar.claim(self.db, t), lambda: self.radar.release(t)):
+            with self.assertRaisesRegex(Fault, "external_runtime"):
+                action()
+        self.assertEqual(self.due(7200).state, "found")
+        self.remote.create.assert_not_called()
+        self.remote.delete.assert_not_called()
+
+    def test_multiple_existing_matches_stop_before_allocation(self):
+        self.wire("multiple")
+        task = self.radar.start()
+        self.assertEqual((task.state, task.error), ("stopped", "multiple_matches"))
+        self.remote.create.assert_not_called()
+        self.remote.delete.assert_not_called()
+
     def test_unverified_creation_and_lost_response(self):
         self.wire("lost-create")
         self.assertEqual(self.radar.start().state, "creating")

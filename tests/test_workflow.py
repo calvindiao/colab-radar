@@ -44,6 +44,7 @@ class WorkflowTests(unittest.TestCase):
         self.removed = False
         self.name = None
         self.busy = False
+        self.assigned = []
         self.heartbeat()
 
     def use(self, ctx):
@@ -63,7 +64,7 @@ class WorkflowTests(unittest.TestCase):
         if url.endswith("/runtimespecs"):
             return Reply(200, {"runtimeSpecs": [{"key": KEY, "eligible": True}]})
         if url.endswith("/runtimes"):
-            return Reply(200, {})
+            return Reply(200, {"runtimes": self.assigned} if self.assigned else {})
         if method == "POST":
             self.assertIsNone(self.name)
             self.name = "runtimes/" + url.split("runtimeId=")[1]
@@ -118,6 +119,36 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(before, self.calls)
         self.assertNotIn("runtime_name", self.invoke("status"))
         self.assertEqual(self.invoke("handoff", key)["runtime_name"], self.name)
+
+    def test_external_runtime_at_preflight_never_becomes_a_deletion_target(self):
+        name = "runtimes/cr-" + "f" * 32
+        self.assigned = [{"name": name, "runtimeSpec": KEY}]
+        key = self.invoke("wait", "--live", "--yes")["task_id"]
+        match = self.tick()
+        self.assertEqual((match["kind"], match["state"], match["source"]), ("wait", "found", "api"))
+        self.assertTrue(match["external"])
+        self.assertIsNone(match["claim_by"])
+        self.assertEqual(self.invoke("handoff", key)["runtime_name"], name)
+        self.assertNotIn(name, json.dumps(self.invoke("events")))
+        self.assertNotIn(name, str(self.alert.call_args))
+        for command in ("claim", "release"):
+            self.assertEqual(self.invoke(command, key, rc=2)["error_code"], "external_runtime")
+        self.assertEqual(self.tick(7200)["state"], "found")
+        self.assigned.clear()
+        self.assertEqual(self.invoke("handoff", key, rc=2)["error_code"], "runtime_changed")
+        self.assertTrue(all(method == "GET" for method, _ in self.calls))
+
+    def test_report_after_claim_does_not_rearm_cleanup(self):
+        key = self.start()
+        self.invoke("claim", key)
+        name = self.invoke("handoff", key)["runtime_name"]
+        report = json.dumps({"runtime_name": name, "gpu": "A100", "memory_mib": 40536})
+        with patch("sys.stdin", io.StringIO(report)):
+            task = self.invoke("confirm", key)
+        self.assertEqual((task["state"], task["client_memory_mib"]), ("connected", 40536))
+        self.assertNotIn(name, json.dumps(task))
+        self.assertEqual(self.tick(7200)["state"], "connected")
+        self.assertEqual([m for m, _ in self.calls if m != "GET"], ["POST"])
 
     def test_deferred_worker_releases_once(self):
         key = self.start()

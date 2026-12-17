@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -11,7 +12,7 @@ CLAIM_SECONDS = 600
 MAX_ATTEMPTS = 12
 MAX_WAIT = 7200
 MIN_INTERVAL = 600
-ACTIVE = {"waiting", "creating", "ready", "checking", "deleting", "review"}
+ACTIVE = {"waiting", "creating", "ready", "checking", "deleting", "review", "watching"}
 
 
 class Fault(Exception):
@@ -59,6 +60,30 @@ class Runtime:
     name: str
     spec: Spec
 
+    @property
+    def ref(self) -> str:
+        """A local comparison key. A reference never authorizes a remote action."""
+        return hashlib.sha256(self.name.encode()).hexdigest()[:24]
+
+
+@dataclass(frozen=True)
+class Inventory:
+    total: int
+    gpus: tuple[Runtime, ...]
+
+    def __post_init__(self):
+        if self.total < len(self.gpus) or len({r.ref for r in self.gpus}) != len(self.gpus):
+            raise Fault("invalid_response")
+
+    def match(self, requested: list[str], ref: Optional[str] = None) -> Optional[Runtime]:
+        for gpu in requested:
+            options = [r for r in self.gpus if r.spec.gpu == gpu and (not ref or ref == r.ref)]
+            if len(options) > 1:
+                raise Fault("multiple_matches")
+            if options:
+                return options[0]
+        return None
+
 
 @dataclass(frozen=True)
 class Allocation:
@@ -82,9 +107,13 @@ class Account:
                 raise Fault("ineligible")
 
 
-class Provider(Protocol):
+class Reader(Protocol):
     binding: str
 
+    def inventory(self) -> Inventory: ...
+
+
+class Provider(Reader, Protocol):
     def account(self) -> Account: ...
     def has_instances(self) -> bool: ...
     def create(self, spec: Spec, request_id: str, runtime_id: str) -> Allocation: ...
@@ -115,10 +144,21 @@ class Task:
     notified: bool = False
     notify_attempts: int = 0
     revision: int = 0
+    # Optional fields keep records from 0.1 readable by the current worker.
+    kind: str = "wait"
+    source: str = "api"
+    cli_path: Optional[str] = None
+    cli_public_api: Optional[bool] = None
+    filter_ref: Optional[str] = None
+    external_ref: Optional[str] = None
+    shape: Optional[str] = None
+    confirmed_at: Optional[float] = None
+    memory_mib: Optional[int] = None
+    report_notified: Optional[bool] = None
 
     @property
     def active(self) -> bool:
-        return self.state in ACTIVE
+        return self.state in ACTIVE or (self.state == "found" and self.next_at is not None)
 
 
 @dataclass

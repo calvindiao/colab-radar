@@ -7,15 +7,16 @@ import sqlite3
 import sys
 import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 
-from . import __version__, auth, macos
+from . import __version__, auth, macos, observe
+from .colab_cli import ColabCLI
 from .display import HINTS, render, snapshot
-from .domain import CLAIM_SECONDS, Fault, iso, targets, validate_limits
+from .domain import CLAIM_SECONDS, Fault, Runtime, Task, iso, targets, validate_limits
 from .engine import Radar
 from .google import Colab
-from .sim import SCENARIOS, Simulated
+from .sim import SCENARIOS, WATCH_SCENARIOS, Simulated
 from .store import Store, data_root
 
 
@@ -28,7 +29,7 @@ class Parser(argparse.ArgumentParser):
 def parser():
     p = Parser(
         prog="colab-radar",
-        description="Wait for a GPU on Google Colab. Run demo to try it offline.",
+        description="Find or request a Google Colab GPU. Run demo to try it offline.",
         epilog="--json and --simulate can go before or after the command.",
         allow_abbrev=False,
     )
@@ -43,6 +44,26 @@ def parser():
     add("menu", "interactive launcher, starting offline")
     add("demo", "run four temporary offline walkthroughs")
     add("account", "list eligible GPU specs, not current inventory")
+    for name, desc in (
+        ("discover", "list already assigned GPUs without creating a task"),
+        ("watch", "notify on an existing assignment, never allocate or release"),
+    ):
+        cmd = add(name, desc)
+        cmd.add_argument(
+            "--source",
+            choices=("cli", "api"),
+            default="cli",
+            help="official colab CLI (default) or Radar's Google API login",
+        )
+        cmd.add_argument("--gpu", default="A100", help="ordered GPU models to match")
+        cmd.add_argument("--scenario", choices=WATCH_SCENARIOS, help="offline only, requires --simulate")
+        if name == "watch":
+            cmd.add_argument("--ref", help="select a specific ref from discover")
+            cmd.add_argument("--interval-minutes", default=5, type=int, help="read interval, 5–300")
+            cmd.add_argument("--max-minutes", default=300, type=int, help="read-only watch, 1–300")
+            cmd.add_argument(
+                "--once", action="store_true", help="check once now without a background worker"
+            )
     for name, desc in (("plan", "preview settings locally"), ("wait", "start a bounded task")):
         cmd = add(name, desc)
         cmd.add_argument("--gpu", default="A100", help="ordered candidates, e.g. A100,L4")
@@ -60,9 +81,10 @@ def parser():
     events.add_argument("--follow", action="store_true", help="stream events until interrupted")
     for name, desc in (
         ("claim", "take responsibility for one ready task"),
-        ("cancel", "stop future allocation attempts"),
+        ("cancel", "stop a watch or future allocation attempts"),
         ("release", "decline a ready task, subject to safety checks"),
-        ("handoff", "show the exact runtime name only after claim"),
+        ("handoff", "verify a claimed or external runtime and show its private identifier"),
+        ("confirm", "verify a training client's connection report from standard input"),
         ("resolve", "close a reviewed local record after checking Colab"),
     ):
         cmd = add(name, desc)
@@ -96,6 +118,82 @@ def _radar(db, scenario=None):
     if db.simulate:
         return Radar(db, Simulated(db, scenario or "ready"), lambda title, body: scenario != "notify-error")
     return Radar(db, Colab(auth.GoogleSession()), macos.notify)
+
+
+def _reader(db, source, scenario=None, pinned=None, public_api=None):
+    if db is not None and db.simulate:
+        choice = "external" if scenario == "notify-error" else scenario or "external"
+        return Simulated(db, choice)
+    if source == "cli":
+        return ColabCLI(pinned, public_api=public_api)
+    if source == "api":
+        session = auth.GoogleSession()
+        if not session.manage:
+            raise Fault("manage_required")
+        return Colab(session)
+    raise Fault("invalid_args")
+
+
+def _notify(db, scenario):
+    if db.simulate:
+        return lambda title, body: scenario != "notify-error"
+    return macos.notify
+
+
+def _watch_tick(db, task):
+    notify = _notify(db, task.scenario)
+    if task.state == "found":
+        return observe.alert_found(db, task, notify)
+    if db.now() >= task.deadline or task.checks >= task.limit:
+        return observe.stop_watch(db, task, notify)
+    try:
+        reader = _reader(db, task.source, task.scenario, task.cli_path, task.cli_public_api)
+    except Fault as exc:
+        return observe.stop_watch(db, task, notify, exc.code)
+    return observe.scan(db, task, reader, notify)
+
+
+def _watch(args, db):
+    requested = targets(args.gpu)
+    interval, duration = args.interval_minutes * 60, args.max_minutes * 60
+    observe.validate_watch(interval, duration, args.ref)
+    if db.current():
+        raise Fault("already_running")
+    if not (args.simulate or args.once or _worker_status()["healthy"]):
+        raise Fault("agent_required")
+    reader = _reader(db, args.source, args.scenario)
+    task = observe.start_watch(
+        db,
+        reader,
+        requested,
+        source=args.source,
+        interval=interval,
+        duration=duration,
+        ref=args.ref,
+        once=args.once,
+        scenario=args.scenario,
+    )
+    if args.simulate or args.once:
+        observe.scan(db, task, reader, _notify(db, args.scenario))
+    return snapshot(task, db.now())
+
+
+def _handoff(db: Store, task: Task) -> Runtime:
+    if task.external_ref:
+        if task.state not in ("found", "connected"):
+            raise Fault("external_runtime")
+        reader = _reader(db, task.source, task.scenario, task.cli_path, task.cli_public_api)
+        return observe.external_runtime(task, reader)
+    if task.state not in ("claimed", "connected") or task.kind != "wait":
+        raise Fault("not_claimed")
+    attempt = db.attempt(task)
+    provider = _radar(db, task.scenario).provider
+    if provider.binding != task.binding:
+        raise Fault("account_changed")
+    remote = provider.get(attempt.name)
+    if not remote or not attempt.proven(remote):
+        raise Fault("unproven_owner")
+    return remote
 
 
 def _demo():
@@ -143,6 +241,9 @@ def _tick():
         with db.writer():
             task = db.current()
             if task is None or task.next_at is None or task.next_at > db.now():
+                return
+            if task.kind == "watch" or task.state == "found":
+                _watch_tick(db, task)
                 return
             try:
                 worker = _radar(db)
@@ -241,6 +342,8 @@ def _mutate(args, db):
             return {"authorized": True, "scope": "manage" if args.manage else "read-only"}
         auth.logout()
         return {"local_credentials_removed": True}
+    if cmd == "watch":
+        return _watch(args, db)
     if cmd == "wait":
         _plan(args)
         _confirm(args)
@@ -265,7 +368,11 @@ def _mutate(args, db):
         task = db.task()
         if cmd == "advance":
             db.advance(args.seconds)
-            _radar(db, task.scenario).tick(task)
+            if task.kind == "watch" or task.state == "found":
+                if task.next_at is not None and task.next_at <= db.now():
+                    _watch_tick(db, task)
+            else:
+                _radar(db, task.scenario).tick(task)
         elif task.active:
             task.state, task.next_at, task.error = "closed", None, None
             db.save(task, "simulation_reset")
@@ -273,6 +380,8 @@ def _mutate(args, db):
     if not args.task_id:
         raise Fault("task_not_found")
     task = db.task(args.task_id)
+    if (task.kind == "watch" or task.external_ref) and cmd in ("claim", "release", "resolve"):
+        raise Fault("external_runtime")
     if cmd == "claim":
         Radar.claim(db, task)
     elif cmd == "cancel":
@@ -282,16 +391,10 @@ def _mutate(args, db):
     elif cmd == "resolve":
         _radar(db, task.scenario).resolve(task)
     elif cmd == "handoff":
-        if task.state != "claimed":
-            raise Fault("not_claimed")
-        attempt = db.attempt(task)
-        provider = _radar(db, task.scenario).provider
-        if provider.binding != task.binding:
-            raise Fault("account_changed")
-        remote = provider.get(attempt.name)
-        if not remote or not attempt.proven(remote):
-            raise Fault("unproven_owner")
-        return {**snapshot(task, db.now()), "runtime_name": remote.name}
+        remote = _handoff(db, task)
+        return {**snapshot(task, db.now()), "runtime_name": remote.name, "ref": remote.ref}
+    elif cmd == "confirm":
+        observe.confirm(db, task, _handoff(db, task), args.receipt, _notify(db, task.scenario))
     else:
         raise Fault("invalid_args")
     return snapshot(task, db.now())
@@ -305,12 +408,28 @@ def _dispatch(args):
         return _plan(args)
     if args.simulate and cmd in ("login", "logout", "agent", "notify-test"):
         raise Fault("mode_conflict")
+    if cmd in ("discover", "watch") and args.scenario and not args.simulate:
+        raise Fault("simulation_only")
+    if cmd == "confirm":
+        # Do not hold the writer lock while a client prepares its report.
+        if sys.stdin.isatty():
+            raise Fault("invalid_receipt")
+        line = sys.stdin.readline(2049)
+        if len(line) > 2048:
+            raise Fault("invalid_receipt")
+        args.receipt = observe.read_receipt(line)
     if cmd == "agent":
         return _agent(args.action)
     if cmd == "notify-test":
         if not macos.notify("Colab Radar", "Test notification only. No GPU was requested."):
             raise Fault("notification_failed")
         return {"submitted": True, "delivery_confirmed": False}
+    if cmd == "discover":
+        requested = targets(args.gpu)
+        # No live task store or worker is needed to inspect the current assignment list.
+        with closing(Store(data_root(), True)) if args.simulate else nullcontext() as db:
+            inventory = _reader(db, args.source, args.scenario).inventory()
+            return observe.discovery(inventory, requested, args.source, db.now() if db else time.time())
     with closing(Store(data_root(), args.simulate)) as db:
         if cmd == "account":
             account = _radar(db).provider.account()
@@ -336,7 +455,7 @@ def _dispatch(args):
                 return {"state": "idle", "next_action": "No task yet. Run demo or plan."}
         with db.writer():
             result = _mutate(args, db)
-        if cmd == "wait" and not db.simulate:
+        if (cmd == "wait" or (cmd == "watch" and not args.once)) and not db.simulate:
             macos.wake_agent()
         return result
 
@@ -364,8 +483,8 @@ def main(argv=None):
         result = _dispatch(args)
         if result is not None:
             _emit(sim, args.json, result)
-            if args.command == "wait" and result.get("state") in ("stopped", "review", "expired"):
-                return 1
+        if args.command in ("wait", "watch") and result.get("state") in ("stopped", "review", "expired"):
+            return 1
         return 0
     except (KeyboardInterrupt, EOFError):
         return 130

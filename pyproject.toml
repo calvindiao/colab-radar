@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "colab-radar"
-version = "0.1.0a1"
-description = "Local GPU wait, notification and explicit handoff for Google Colab on macOS"
+version = "0.2.0a1"
+description = "GPU discovery, notifications and runtime handoff for Google Colab on macOS"
 requires-python = ">=3.9"
 readme = "README.md"
 dependencies = []

@@ -5,6 +5,7 @@ Start with the offline workflow. No Cloud project, GPU allocation, local Google 
 ```sh
 python3 -B -m unittest discover -v
 ./colab-radar demo
+./colab-radar discover --simulate --scenario multiple --json
 ./colab-radar plan --gpu A100,L4 --json
 ```
 
@@ -16,12 +17,16 @@ The OAuth flow test uses the optional Google dependencies and a mocked browser c
 | --- | --- |
 | `domain.py`, `store.py` | Typed state, account and allocation values, per-mode SQLite, event history and writer lock |
 | `engine.py` | Allocation intent, recovery, handoff, claim deadlines, guarded cleanup |
+| `observe.py` | Bounded assignment checks, external references and client connection reports |
+| `colab_cli.py` | Isolated reads from the official CLI with a strict output parser |
 | `sim.py` | Offline provider with a persistent virtual clock and synthetic outcomes |
 | `auth.py`, `google.py` | Optional desktop OAuth, Keychain and the public REST adapter |
 | `macos.py` | Notifications and per-user launchd registration |
 | `cli.py`, `display.py`, `menu.py` | Commands, stable JSON views and interactive launcher |
 
 Preserve one active task per mode, one remote writer and the claim barrier. Never turn an uncertain response into another creation. A read-only operation cannot create or delete a runtime. Tests should use synthetic inputs and a controlled clock. Include a regression test for any change to retry, cleanup, credential handling or output redaction.
+
+Use the [offline handoff exercises](docs/agents.md) to test both ownership paths. The CLI adapter tests use a synthetic executable and need no installed Colab CLI. When its format changes, add redacted fixtures for valid output, unexpected diagnostics and an empty account. Reject unknown output rather than treating it as an empty list.
 
 Before sharing, inspect the exact files to be published. Exclude personal records, downloaded client configuration, local notes, runtime artifacts and shell output containing identifiers. Use clean-room examples. Check source licenses before incorporating code.
 

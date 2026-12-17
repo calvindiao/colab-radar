@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Callable, Optional
 
+from . import observe
 from .domain import (
     CLAIM_SECONDS,
     MAX_ATTEMPTS,
@@ -113,6 +114,10 @@ class Radar:
         now = self.db.now()
         if task.next_at is None or task.next_at > now:
             return task
+        if task.state == "found":
+            return observe.alert_found(self.db, task, self.notify)
+        if task.kind == "watch":
+            return observe.scan(self.db, task, self.provider, self.notify)
         if task.binding != self.provider.binding:
             return self._review(task, "account_changed")
         if task.state == "waiting":
@@ -131,14 +136,22 @@ class Radar:
             return self._change(task, "expired", "wait_limit")
         try:
             self.provider.account().validate(task.targets)
-            if self.provider.has_instances():
+            inventory = self.provider.inventory()
+            if inventory.total:
+                match = inventory.match(task.targets)
+                if match:
+                    return observe.found(self.db, task, match, self.notify)
                 return self._change(task, "stopped", "existing_runtime", error="existing_runtime")
         except Fault as exc:
             return self._change(task, "stopped", exc.code, error=exc.code)
         now = self.db.now()
         if now >= task.deadline:
             return self._change(task, "expired", "wait_limit")
-        task.gpu = task.targets[task.attempts % len(task.targets)]
+        # A rate limit is not a capacity refusal. Only switch models after the latter.
+        if task.gpu is None:
+            task.gpu = task.targets[0]
+        elif not task.rate_limits:
+            task.gpu = task.targets[(task.targets.index(task.gpu) + 1) % len(task.targets)]
         task.attempts += 1
         task.checks = 0
         attempt = Attempt(task.task_id, str(uuid.uuid4()), "runtimes/cr-" + uuid.uuid4().hex, task.gpu, now)
@@ -191,6 +204,7 @@ class Radar:
             rt.spec.variant,
         )
         task.checks = 0
+        task.shape = rt.spec.shape
         if task.cancelling or rt.spec != Spec(attempt.gpu):
             reason = "cancelled_in_flight" if task.cancelling else "unexpected_gpu"
             task.gpu = rt.spec.gpu
@@ -221,7 +235,9 @@ class Radar:
 
     @staticmethod
     def claim(db: Store, task: Task) -> Task:
-        if task.state == "claimed":
+        if task.external_ref or task.kind == "watch":
+            raise Fault("external_runtime")
+        if task.state in ("claimed", "connected"):
             return task
         if task.state != "ready" or db.now() >= task.claim_by:
             raise Fault("claim_closed")
@@ -233,15 +249,17 @@ class Radar:
     def cancel(db: Store, task: Task) -> Task:
         if task.state == "cancelled" or (task.state == "creating" and task.cancelling):
             return task
-        if task.state not in {"waiting", "creating"}:
+        if task.state not in {"watching", "waiting", "creating"}:
             raise Fault("cannot_cancel")
         task.cancelling = True
-        if task.state == "waiting":
+        if task.state in {"watching", "waiting"}:
             task.state, task.next_at, task.error = "cancelled", None, None
         db.save(task, "stop_requested" if task.state == "creating" else "cancelled")
         return task
 
     def release(self, task: Task) -> Task:
+        if task.external_ref or task.kind == "watch":
+            raise Fault("external_runtime")
         if task.state == "released":
             return task
         if task.state != "ready":
@@ -251,6 +269,8 @@ class Radar:
         return self._cleanup(task, "declined")
 
     def _cleanup(self, task, reason):
+        if task.external_ref or task.kind == "watch":
+            raise Fault("external_runtime")
         # Commit a claim barrier BEFORE touching the network, including after restart.
         if task.state == "ready":
             self._change(task, "checking", reason, due=self.db.now())

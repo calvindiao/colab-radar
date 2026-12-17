@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .domain import Account, Allocation, Fault, Runtime, Spec
+from .domain import Account, Allocation, Fault, Inventory, Runtime, Spec
 
 SCENARIOS = (
     "ready",
@@ -15,18 +15,22 @@ SCENARIOS = (
     "rate-limit",
     "quota",
     "existing",
+    "external",
+    "multiple",
     "lost-create",
     "lost-delete",
     "notify-error",
 )
+WATCH_SCENARIOS = ("external", "empty", "appears", "multiple", "other", "notify-error")
 
 
 class Simulated:
     binding = "offline"
 
     def __init__(self, store, scenario="ready"):
-        if not store.simulate or scenario not in SCENARIOS:
+        if not store.simulate or scenario not in SCENARIOS + WATCH_SCENARIOS:
             raise Fault("invalid_simulation")
+        self.store = store
         self.db = store.db
         self.scenario = scenario
 
@@ -38,7 +42,23 @@ class Simulated:
         )
 
     def has_instances(self):
-        return self.scenario == "existing"
+        return self.inventory().total > 0
+
+    def inventory(self):
+        if self.scenario == "existing":
+            return Inventory(1, ())
+        if self.scenario == "other":
+            return Inventory(1, (Runtime("runtimes/demo-t4", Spec("T4")),))
+        if self.scenario == "appears":
+            task = self.store.current()
+            if task is not None and task.checks == 1:
+                return Inventory(0, ())
+        elif self.scenario not in ("external", "multiple"):
+            return Inventory(0, ())
+        instances = [Runtime("runtimes/demo-a100", Spec("A100"))]
+        if self.scenario == "multiple":
+            instances.append(Runtime("runtimes/demo-second", Spec("A100", "HIGHMEM")))
+        return Inventory(len(instances), tuple(instances))
 
     def create(self, spec, request_id, runtime_id):
         if self.scenario == "capacity" or (self.scenario == "fallback" and spec.gpu == "A100"):

@@ -9,11 +9,12 @@ from email.utils import parsedate_to_datetime
 from time import time
 from urllib.parse import urlencode, urlsplit
 
-from .domain import Account, Allocation, Fault, Runtime, Spec, valid_gpu
+from .domain import Account, Allocation, Fault, Inventory, Runtime, Spec, valid_gpu
 
 ROOT = "https://colaboratory.googleapis.com"
 BASE = ROOT + "/v1beta"
 NAME = re.compile(r"runtimes/cr-[a-f0-9]{32}")
+LISTED_NAME = re.compile(r"runtimes/[A-Za-z0-9][A-Za-z0-9_.:-]{0,191}")
 OPERATION = re.compile(r"operations/[A-Za-z0-9_.:-]+(?:/[A-Za-z0-9_.:-]+)*")
 # Explicit positive capacity signals only. Generic failed preconditions are ambiguous.
 CAPACITY_REASONS = frozenset(
@@ -185,13 +186,29 @@ class Colab:
             specs[spec] = eligible
         return Account(tier, specs, self.session.manage)
 
-    def has_instances(self):
+    def inventory(self):
         data = self._call("/runtimes")
         if not data:  # Empty protobuf message.
-            return False
-        if not isinstance(data.get("runtimes"), list) or data.get("nextPageToken"):
+            return Inventory(0, ())
+        records = data.get("runtimes")
+        if not isinstance(records, list) or data.get("nextPageToken"):
             raise Fault("invalid_response")
-        return bool(data["runtimes"])
+        gpus = []
+        seen = set()
+        for item in records:
+            if not isinstance(item, dict) or not isinstance(item.get("runtimeSpec"), dict):
+                raise Fault("invalid_response")
+            name = item.get("name")
+            if not isinstance(name, str) or not LISTED_NAME.fullmatch(name) or name in seen:
+                raise Fault("invalid_response")
+            seen.add(name)
+            spec = item["runtimeSpec"]
+            if spec.get("variant") == "VARIANT_GPU":
+                gpus.append(Runtime(name, _spec(spec)))
+        return Inventory(len(records), tuple(gpus))
+
+    def has_instances(self):
+        return self.inventory().total > 0
 
     def create(self, spec, request_id, runtime_id):
         if not NAME.fullmatch("runtimes/" + runtime_id) or uuid.UUID(request_id).version != 4:
