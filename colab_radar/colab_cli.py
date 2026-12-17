@@ -58,18 +58,20 @@ def parse_sessions(text: str) -> Inventory:
     if not lines:
         raise Fault("cli_output")
     gpus = []
+    tpus = []
     seen = set()
     for line in lines:
         match = _SESSION.fullmatch(line)
         if not match or match["endpoint"] in seen:
             raise Fault("cli_output")
         seen.add(match["endpoint"])
-        if match["variant"] == "GPU":
+        if match["variant"] in ("GPU", "TPU"):
             if match["hardware"] in ("CPU", "NONE"):
                 raise Fault("cli_output")
             shape = "HIGHMEM" if match["shape"] == "High-RAM" else "STANDARD"
-            gpus.append(Runtime(match["endpoint"], Spec(match["hardware"], shape)))
-    return Inventory(len(seen), tuple(gpus))
+            devices = tpus if match["variant"] == "TPU" else gpus
+            devices.append(Runtime(match["endpoint"], Spec(match["hardware"], shape, match["variant"])))
+    return Inventory(len(seen), tuple(gpus), tuple(tpus))
 
 
 class ColabCLI:

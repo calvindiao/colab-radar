@@ -45,6 +45,8 @@ class Radar:
         duration=MAX_WAIT,
         scenario: Optional[str] = None,
         defer: bool = False,
+        variant: str = "GPU",
+        route=None,
     ) -> Task:
         if self.db.current():
             raise Fault("already_running")
@@ -60,8 +62,9 @@ class Radar:
             attempts,
             now,
             scenario,
+            variant=variant,
         )
-        self.db.save(task, "started")
+        self.db.save(task, "started", route=route)
         # Live POSTs belong to the worker, never to a terminal that may close mid-request.
         if defer:
             return task
@@ -135,10 +138,10 @@ class Radar:
         if task.attempts >= task.limit or now >= task.deadline:
             return self._change(task, "expired", "wait_limit")
         try:
-            self.provider.account().validate(task.targets)
+            self.provider.account().validate(task.targets, task.variant)
             inventory = self.provider.inventory()
             if inventory.total:
-                match = inventory.match(task.targets)
+                match = inventory.match(task.targets, variant=task.variant)
                 if match:
                     return observe.found(self.db, task, match, self.notify)
                 return self._change(task, "stopped", "existing_runtime", error="existing_runtime")
@@ -157,7 +160,9 @@ class Radar:
         attempt = Attempt(task.task_id, str(uuid.uuid4()), "runtimes/cr-" + uuid.uuid4().hex, task.gpu, now)
         self._change(task, "creating", "create_intent", due=now, attempt=attempt)
         try:
-            result = self.provider.create(Spec(task.gpu), attempt.request_id, attempt.name.split("/")[1])
+            result = self.provider.create(
+                Spec(task.gpu, variant=task.variant), attempt.request_id, attempt.name.split("/")[1]
+            )
         except Fault as exc:
             return self._create_error(task, exc)
         return self._accept(task, attempt, result)
@@ -196,7 +201,7 @@ class Radar:
         rt = result.runtime
         if rt.name != attempt.name:
             return self._review(task, "unproven_owner")
-        if rt.spec.variant != "GPU":
+        if rt.spec.variant != task.variant:
             return self._review(task, "unexpected_runtime")
         attempt.actual_gpu, attempt.actual_shape, attempt.actual_variant = (
             rt.spec.gpu,
@@ -205,13 +210,16 @@ class Radar:
         )
         task.checks = 0
         task.shape = rt.spec.shape
-        if task.cancelling or rt.spec != Spec(attempt.gpu):
+        if task.cancelling or rt.spec != Spec(attempt.gpu, variant=task.variant):
             reason = "cancelled_in_flight" if task.cancelling else "unexpected_gpu"
             task.gpu = rt.spec.gpu
             self._change(task, "checking", reason, due=now, attempt=attempt)
             return self._cleanup(task, reason)
         # A delayed recovery must never grant another full handoff window.
         task.claim_by = (attempt.started if recovered else now) + CLAIM_SECONDS
+        if now >= task.claim_by:
+            self._change(task, "checking", "expired_unclaimed", due=now, attempt=attempt)
+            return self._cleanup(task, "expired_unclaimed")
         self._change(task, "ready", "allocated", due=now, attempt=attempt)
         return self._alert(task)
 

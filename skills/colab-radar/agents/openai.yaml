@@ -1,0 +1,3 @@
+interface:
+  display_name: "Colab Radar"
+  short_description: "Watch a Colab GPU or TPU in this thread"

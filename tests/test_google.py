@@ -36,6 +36,34 @@ class GoogleTests(unittest.TestCase):
         self.s = session()
         self.c = Colab(self.s, self.send)
 
+    def test_api_endpoint_not_a_token_url_or_resource_name(self):
+        key = {"accelerator": "V5E1", "shape": "SHAPE_STANDARD", "variant": "VARIANT_TPU"}
+        info = {"endpoint": "device-one", "token": "secret", "url": "https://private.invalid"}
+        record = {"name": NAME, "runtimeSpec": key, "connectionInfo": info}
+        transport = Mock(
+            side_effect=[
+                Reply(200, {"tier": "SUBSCRIPTION_TIER_PRO"}),
+                Reply(200, {"runtimeSpecs": [{"key": key, "eligible": True}]}),
+                Reply(200, {"runtimes": [record]}),
+                Reply(200, {"done": True, "response": record}),
+                Reply(200, record),
+            ]
+        )
+        provider = Colab(session(), transport)
+        spec = Spec("V5E1", variant="TPU")
+        self.assertTrue(provider.account().specs[spec])
+        inventory = provider.inventory()
+        self.assertIsNone(inventory.match(["V5E1"]))
+        runtime = inventory.match(["V5E1"], variant="TPU")
+        self.assertEqual(runtime.endpoint, "device-one")
+        created = provider.create(spec, str(uuid.uuid4()), RID)
+        self.assertEqual(transport.call_args.args[3], {"runtimeSpec": key})
+        self.assertEqual(created.runtime.spec, spec)
+        remote = provider.get(NAME)
+        self.assertEqual(remote.endpoint, "device-one")
+        self.assertNotIn("device-one", repr(remote))
+        self.assertNotIn("secret", repr(remote))
+
     def test_read_only(self):
         self.s.manage = False
         self.send.side_effect = [

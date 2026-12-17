@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional, Protocol
 
@@ -12,6 +12,7 @@ CLAIM_SECONDS = 600
 MAX_ATTEMPTS = 12
 MAX_WAIT = 7200
 MIN_INTERVAL = 600
+PENDING = {"watching", "waiting", "creating", "checking", "deleting"}
 ACTIVE = {"waiting", "creating", "ready", "checking", "deleting", "review", "watching"}
 
 
@@ -59,6 +60,7 @@ class Spec:
 class Runtime:
     name: str
     spec: Spec
+    endpoint: Optional[str] = field(default=None, repr=False, compare=False)
 
     @property
     def ref(self) -> str:
@@ -70,14 +72,21 @@ class Runtime:
 class Inventory:
     total: int
     gpus: tuple[Runtime, ...]
+    tpus: tuple[Runtime, ...] = ()
 
     def __post_init__(self):
-        if self.total < len(self.gpus) or len({r.ref for r in self.gpus}) != len(self.gpus):
+        all_devices = self.gpus + self.tpus
+        if self.total < len(all_devices) or len({r.ref for r in all_devices}) != len(all_devices):
             raise Fault("invalid_response")
 
-    def match(self, requested: list[str], ref: Optional[str] = None) -> Optional[Runtime]:
+    def match(self, requested: list[str], ref: Optional[str] = None, *, variant="GPU") -> Optional[Runtime]:
+        devices = self.tpus if variant == "TPU" else self.gpus
         for gpu in requested:
-            options = [r for r in self.gpus if r.spec.gpu == gpu and (not ref or ref == r.ref)]
+            options = [
+                r
+                for r in devices
+                if r.spec.variant == variant and r.spec.gpu == gpu and (not ref or ref == r.ref)
+            ]
             if len(options) > 1:
                 raise Fault("multiple_matches")
             if options:
@@ -97,13 +106,14 @@ class Account:
     specs: dict[Spec, bool]
     manage: bool
 
-    def validate(self, requested: list[str]) -> None:
+    def validate(self, requested: list[str], variant="GPU") -> None:
         if not self.manage:
             raise Fault("manage_required")
         for gpu in requested:
-            if Spec(gpu) not in self.specs:
+            spec = Spec(gpu, variant=variant)
+            if spec not in self.specs:
                 raise Fault("unknown_gpu")
-            if not self.specs[Spec(gpu)]:
+            if not self.specs[spec]:
                 raise Fault("ineligible")
 
 
@@ -111,6 +121,13 @@ class Reader(Protocol):
     binding: str
 
     def inventory(self) -> Inventory: ...
+
+
+@dataclass(frozen=True, repr=False)
+class Route:
+    via: str
+    destination: str = ""
+    transport: str = ""
 
 
 class Provider(Reader, Protocol):
@@ -155,6 +172,16 @@ class Task:
     confirmed_at: Optional[float] = None
     memory_mib: Optional[int] = None
     report_notified: Optional[bool] = None
+    # The original gpu column holds the accelerator code, also for TPU records.
+    variant: str = "GPU"
+    return_to: Optional[str] = None
+    return_status: Optional[str] = None
+
+    def awaiting_result(self, now: float) -> bool:
+        # After wake, an expired ready record is waiting for cleanup, not a claim.
+        return self.state in PENDING or (
+            self.state == "ready" and (self.claim_by is None or now >= self.claim_by)
+        )
 
     @property
     def active(self) -> bool:
