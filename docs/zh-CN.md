@@ -2,17 +2,23 @@
 
 # Colab Radar 中文指南
 
-**在 Mac 上查找并打开已分配的 Colab GPU 或 TPU，也可以让 Claude Code 和 Codex 在原线程接收结果。** 如果已有网页或其他工具负责申请，选择只读监看即可。你也可以单独授权 Radar 申请新实例。
+**在 Mac 上直接打开已分配的 Google Colab GPU 或 TPU。** 如果你正在等 A100，Radar 可以在后台检查账号，分配成功后发出 Mac 通知。Claude Code 和 Codex 也能在发起任务的本地对话中收到结果。
 
-[English](../README.md) · [Google 配置](google.md) · [Agent 接入](agents.md) · [故障处理](google.md#recovery) · [隐私说明](../SECURITY.md)
-
-当前为 v0.3 Alpha 版。已在 macOS 上验证官方 CLI 0.8.1 查询已有实例、Google 只读登录、钥匙串复用、显卡资格查询和提交系统通知。接手回报和自动清理有离线测试。Radar 从实际申请、连接同一实例到自动释放的完整流程仍需有人在场实测。
+[**下载 v0.3 预览版源码 ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) · [版本说明](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.1) · [English](../README.md) · [Google 配置](google.md) · [Agent 接入](agents.md)
 
 <img src="assets/mac-zh.png" width="510" alt="Mac 上的 Colab Radar 中文主窗口，默认查找已有 A100">
 
-## 使用 Mac 窗口
+## 在 Mac 上试用
 
-从仓库克隆代码后，在 Finder 双击 **Colab Radar.command**。首次会使用本机的 Swift 工具链构建窗口，需要 macOS 13 或更高版本。以后可以直接打开 `dist/Colab Radar.app`。请保留整个项目目录，更新 Swift 文件或移动项目后重新运行 `./scripts/build-mac.sh`。若没有编译环境，仍可使用终端菜单。
+离线体验无需登录 Google，也不会消耗计算单元。图形界面需要 macOS 13 或更高版本、Swift 工具链和 Python 3.9 或更高版本。
+
+1. [下载源码 ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) 并解压。
+2. 在访达中双击 **Colab Radar.command**。首次启动时，程序会在本机编译应用。
+3. 点「离线体验」，切换 GPU 或 TPU，模拟分配设备，也可以快进 10 分钟查看无人接手时的处理结果。
+
+以后可以直接打开 `dist/Colab Radar.app`。请保留整个项目目录。移动项目后，运行 `./scripts/build-mac.sh` 重新构建。也可以使用下方的终端菜单，无需安装 Swift。
+
+## 选择工作方式
 
 | 功能 | 使用场景 | 费用与实例归属 |
 | --- | --- | --- |
@@ -22,7 +28,7 @@
 
 默认使用已登录的 [Google Colab CLI](https://github.com/googlecolab/google-colab-cli)。在终端运行一次 `colab sessions` 完成登录。也可在「账号与设置」里切换到 Radar API，列出实例需要管理权限。只读登录能查看账号资格。后台等待和限时申请需要先在设置里启用后台检查。
 
-点击「离线体验」可以模拟整个流程。体验模式不访问 Google、不发真实通知，也不会打开真实实例。退出体验后再使用真实账号。窗口默认跟随系统语言，可以在设置中切换中英文。
+离线体验不会发出真实通知或打开真实实例。退出体验后再使用真实账号。窗口默认跟随系统语言，可以在设置中切换中英文。
 
 ### 训练和渲染
 
@@ -38,12 +44,12 @@
 
 这条命令让原线程等待本地结果。工具调用提前超时时，先用 `status --json` 找回任务号，再用 `receive TASK_ID --timeout 300 --json` 接着等。关闭等待命令不会取消后台任务。纯云端会话无法直接读取 Mac 的本地任务。如需向指定线程推送，请先查看[可选推送配置](agents.md#optional-detached-notices)。推送可能唤醒模型。收到通知不会自动接手，也不会延长倒计时。
 
-## 先用一分钟试试
+## 用终端体验
 
-准备好 Python 3.9 或更新版本，在终端运行以下命令。演示使用临时数据库，无需安装额外依赖、登录 Google 或申请显卡。
+如果已经解压源码，只需要在项目目录执行最后一条命令。也可以用 Git 下载这个版本。演示使用临时数据库，无需安装额外依赖、登录 Google 或申请显卡。
 
 ```sh
-git clone https://github.com/calvindiao/colab-radar.git
+git clone --depth 1 --branch v0.3.0-alpha.1 https://github.com/calvindiao/colab-radar.git
 cd colab-radar
 ./colab-radar demo
 ```
@@ -115,3 +121,9 @@ cd colab-radar
 | `released` | 已确认目标实例不存在。账号上的其他实例仍可能计费。 |
 
 表中命令需加 `./colab-radar` 前缀，并替换本地任务 ID。合盖、睡眠、断网或登录过期都可能延误清理。发现异常时先看[恢复与停用](google.md#recovery)。反馈问题请使用模拟数据，不要公开凭据、会话名或完整日志。
+
+## 验证范围与隐私
+
+这个预览版只提供源码。我们在 macOS 上测试了离线窗口、官方 CLI 查询已有实例、只读登录、账号资格查询和通知提交。申请、接手与自动释放有模拟测试。用真实算力完成申请、连接同一实例和释放的全流程仍待验证。Radar 不会替你上传代码或执行训练。
+
+Colab Radar 是独立项目，与 Google 无隶属关系。请参阅[隐私说明](../SECURITY.md)和[贡献指南](../CONTRIBUTING.md)。

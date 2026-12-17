@@ -2,26 +2,33 @@
 
 # Colab Radar
 
-**Find a Google Colab GPU or TPU and open a notebook from your Mac.** If you're waiting on a device, get a Mac notification or return the result to the Claude Code or Codex thread that asked for it.
+**Open an assigned Google Colab GPU or TPU from your Mac.** Waiting for an A100? Let Radar check your account in the background and send a Mac notification when Colab assigns it. Claude Code and Codex can receive the result in the same local conversation.
 
-[![Offline checks](https://github.com/calvindiao/colab-radar/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/calvindiao/colab-radar/actions/workflows/tests.yml)
-&nbsp; v0.3 alpha · macOS · Python 3.9+
+[**Download v0.3 alpha · Source ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) · [Release notes](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.1) · [简体中文](docs/zh-CN.md) · [Google setup](docs/google.md) · [Agent guide](docs/agents.md)
 
-[简体中文](docs/zh-CN.md) · [Google setup](docs/google.md) · [Agent guide](docs/agents.md) · [Recovery](docs/google.md#recovery) · [Privacy](SECURITY.md)
+<img src="docs/assets/mac.png" alt="Colab Radar on macOS with Connect selected and an A100 GPU as the target" width="510">
 
-<img src="docs/assets/mac.png" alt="Colab Radar on Mac with Connect selected and the A100 GPU selected" width="510">
+## Try it offline
 
-## Start on a Mac
+The preview needs no Google sign-in and uses no compute units. Choose either the Mac window or the terminal.
 
-Clone the repository, then double-click **Colab Radar.command** in Finder. The launcher builds the native SwiftUI window on first use with macOS 13 or later and the Swift toolchain. Choose **Try offline** to explore the app without a Google account or compute charges.
+**Mac window** · macOS 13+, Swift toolchain and Python 3.9+
+
+1. [Download the source ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) and unzip it.
+2. Double-click **Colab Radar.command** in Finder. The first launch builds the app locally.
+3. Choose **Try offline**. Switch between GPU and TPU, simulate an assignment, or skip ahead to see what happens if nobody claims it.
+
+Keep `dist/Colab Radar.app` in the project folder. The app uses the Python environment in that folder when available. To rebuild after moving the folder, run `./scripts/build-mac.sh`.
+
+**Terminal** · Python 3.9+ with the standard library
 
 ```sh
-git clone https://github.com/calvindiao/colab-radar.git
+git clone --depth 1 --branch v0.3.0-alpha.1 https://github.com/calvindiao/colab-radar.git
 cd colab-radar
 ./colab-radar demo
 ```
 
-The CLI demo runs with Python's standard library. Use `./colab-radar menu` for the terminal interface. To build the Mac window explicitly, run `./scripts/build-mac.sh` and open `dist/Colab Radar.app`. Keep it in this checkout. The local build uses the checkout's Python environment. There is no web server, bundled browser or model running in the background.
+If you already downloaded the ZIP, run just `./colab-radar demo` inside the extracted folder. Use `./colab-radar menu` for an interactive walkthrough.
 
 ## Choose a workflow
 
@@ -34,7 +41,7 @@ The CLI demo runs with Python's standard library. Use `./colab-radar menu` for t
 For **Connect** and **Watch**, use a signed-in [Google Colab CLI](https://github.com/googlecolab/google-colab-cli) by default. Run `colab sessions` once in a private terminal. Alternatively, choose **Radar API** in Settings after [configuring Google access](docs/google.md#read-only-first). These logins can use different accounts.
 
 > [!IMPORTANT]
-> **A successful allocation may start consuming compute units immediately.** Eligibility tells you what you can request. Discovery shows your assignments. Neither tells you how much free capacity Google has.
+> **A successful allocation may start consuming compute units immediately.** Eligibility tells you what you can request. Discovery shows your assignments. Radar cannot see Google's unassigned capacity.
 
 ## Use the CLI
 
@@ -73,6 +80,8 @@ Review the [supervised live workflow](docs/google.md#supervised-live-test-only) 
 
 ## Project status
 
-The native window, agent handoff and guarded cleanup have offline tests. We have checked CLI discovery, Google sign-in, Keychain reuse, GPU and TPU eligibility, and Mac notification submission on macOS. A complete live allocation, same-runtime browser attachment and cleanup still need supervised testing. Radar does not upload code or run workloads on your behalf.
+This alpha ships as source code. We tested the Mac window in offline mode. Automated tests cover handoff and cleanup with simulated runtimes. We have checked CLI discovery, Google sign-in, Keychain reuse, GPU and TPU eligibility, and Mac notification submission on macOS. A complete live allocation, same-runtime browser attachment and cleanup still need supervised testing. Radar does not upload code or run workloads on your behalf.
 
 [Contributing and tests](CONTRIBUTING.md) · [Security](SECURITY.md) · [Google Colab FAQ](https://research.google.com/colaboratory/faq.html)
+
+Colab Radar is an independent project and is not affiliated with Google.
