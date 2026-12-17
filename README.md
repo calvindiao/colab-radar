@@ -1,56 +1,76 @@
+<img align="right" src="docs/assets/radar.svg" width="92" height="92" alt="">
+
 # Colab Radar
 
-Wait for a GPU on Google Colab, get a Mac notification, then claim the runtime or let the worker check it for release. The default target is **A100**. This independent project is not affiliated with Google.
+**Wait for a Google Colab GPU from your Mac.** Choose a GPU and set a time limit. Radar sends a macOS notification when Colab assigns a runtime. You have up to **10 minutes** to claim it.
 
-[中文快速上手](docs/zh-CN.md) · [Google setup and recovery](docs/google.md) · [Agent interface](docs/agents.md) · [Privacy](SECURITY.md)
+[![Offline checks](https://github.com/calvindiao/colab-radar/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/calvindiao/colab-radar/actions/workflows/tests.yml)
+&nbsp; macOS · Python 3.9+ · Alpha
 
-**Local alpha.** The offline walkthrough, CLI and mocked API workflow are testable today. Google sign-in, allocation, same-runtime handoff and automatic release still need a controlled live test. The experimental live path requires separate setup and explicit consent. Do not rely on it for unattended billing control.
+[简体中文](docs/zh-CN.md) · [Google setup](docs/google.md) · [Agent guide](docs/agents.md) · [Recovery](docs/google.md#recovery) · [Privacy](SECURITY.md)
 
 ## Try it offline
 
-On macOS, open **Colab Radar.command** in Finder. The Terminal menu starts in simulation mode. Press **L** for English. Alternatively, from the checkout with Python 3.9 or newer, run
+The demo uses Python's standard library and a temporary database. Once cloned, it needs no network, Google account, or GPU.
 
 ```sh
+git clone https://github.com/calvindiao/colab-radar.git
+cd colab-radar
 ./colab-radar demo
-./colab-radar plan --gpu A100,L4
 ```
 
-The demo uses a temporary database. No account, network connection, API key, background service or AI client is needed. The plan is a local preview.
+```text
+Claim before deadline     waiting → creating → ready → claimed
+Unclaimed after 10 min    waiting → creating → ready → checking → deleting → released
+Existing activity         waiting → creating → ready → checking → protected
+A100 full, L4 accepted    waiting → creating → waiting → creating → ready → claimed
+```
 
-For a hands-on walkthrough, simulate a capacity refusal for A100 and explicitly allow L4.
+Prefer a menu? Open **Colab Radar.command** in Finder. Press **L** for English, then **1** for the demo.
+
+## Choose a mode
+
+| Goal | Where to start | Result |
+| --- | --- | --- |
+| Preview a wait | `./colab-radar plan --gpu A100` | Local request limits |
+| Practice a handoff | `./colab-radar wait --simulate` | An offline task you can claim or let expire |
+| Check your account | `./colab-radar account` after [read-only sign-in](docs/google.md#read-only-first) | Colab subscription and GPU eligibility |
+| Request a GPU | [Supervised live test](docs/google.md#supervised-live-test-only) | A real request with separate management permission and explicit confirmation |
+
+> [!IMPORTANT]
+> **A live wait can spend compute units as soon as Colab assigns a runtime.** Google's [runtime specs API](https://developers.google.com/colab/api/reference/rest/v1beta/runtimespecs/list) reports eligibility. It cannot tell you whether a GPU is free right now.
+
+## How a live wait works
+
+- **Choose the GPU.** The default is A100 only. Use `--gpu A100,L4` if either works. Radar rotates through your list one attempt at a time, including after a rate limit. It requests standard configurations only.
+- **Set a limit.** Radar allows up to 12 attempts in 2 hours, at least 10 minutes apart. Rate limits extend the delay. After an ambiguous allocation response, Radar checks the original request and stops new allocations.
+- **Use one requester.** Radar stops if it detects an existing runtime. Coordinate other clients separately. The macOS worker makes no Google requests while idle.
+
+### When the notification arrives
+
+1. **Claim before connecting.** Run `./colab-radar claim TASK_ID` before the deadline. This cancels automatic cleanup.
+2. **Connect to the same runtime.** Run `./colab-radar handoff TASK_ID` to verify its identity and get its name. Connect in your own client. Radar does not open a notebook or start training.
+3. **End the runtime** in your client when you finish. If you cannot connect, [check Colab directly](docs/google.md#recovery) to avoid leaving a billable runtime open.
+
+If nobody claims it, Radar checks ownership and looks for Jupyter sessions and kernels before deleting. Visible activity blocks deletion. For `protected` or `review`, [check Colab manually](docs/google.md#recovery). A sleeping or offline Mac cannot enforce the deadline. **Charges may continue.**
+
+## For scripts and coding agents
+
+Read local state and follow events without polling Google. To practice the full timeout path, run the following in a fresh simulation.
 
 ```sh
-./colab-radar wait --simulate --gpu A100,L4 --scenario fallback
-./colab-radar advance 600 --simulate
+./colab-radar wait --simulate --gpu A100
 ./colab-radar status --simulate --json
-```
-
-The second attempt should be ready on L4. Copy the local task ID from the output. To keep it, run `./colab-radar claim TASK_ID --simulate`. To exercise cleanup instead, advance another 600 seconds.
-
-```sh
 ./colab-radar advance 600 --simulate
-./colab-radar events --simulate
+./colab-radar events --simulate --json
 ```
 
-The simulation clock moves only when advanced. Closing a terminal does not advance it. Use `./colab-radar reset-demo --simulate` to close an unfinished simulation. Try `--scenario in-use`, `unknown`, `pending`, `lost-create` or `lost-delete`. No simulation opens the Google credential store or uses real compute.
+The simulated clock advances by 10 minutes. Look for `released` in the event history. The [agent guide](docs/agents.md) covers event streaming, handoff, and failure recovery. Radar runs without an AI model or MCP server.
 
-## Before using Google
+## Project status
 
-The [public Colab API](https://developers.google.com/colab/api/reference/rest) reports account eligibility, with no public live inventory check. Waiting for a GPU requires a **real allocation request**. Compute units may be consumed as soon as a runtime is assigned, even if the notification is missed.
+We tested read-only Google sign-in, Keychain reuse, GPU eligibility checks, and notification submission on macOS. Radar's live allocation, connection to the same runtime, and automatic release still need an end-to-end test. Keep live tests supervised.
 
-1. Follow [Google setup](docs/google.md) to install the optional dependencies and sign in with a desktop OAuth client. Start with read-only access and `./colab-radar account`.
-2. Confirm that you have a client able to attach to an existing runtime by name. Opening a notebook in a browser is not a verified way to attach. **Do not start a live wait without a handoff and manual cleanup plan.**
-3. Only for a supervised test, grant management access, check notifications, install the user LaunchAgent and verify its heartbeat. With no task the worker does not contact Google.
-4. Preview the settings. A live wait requires `wait --live` and a separate confirmation. The terminal can close after the worker has been armed. Keep the Mac awake and online.
-5. **Claim before connecting.** A claim stops automated cleanup. It does not attach a notebook. `handoff TASK_ID` checks the original resource and prints its name without credentials. End claimed runtimes in your own client.
+[Contributing and tests](CONTRIBUTING.md) · [Security](SECURITY.md) · [Colab usage limits](https://research.google.com/colaboratory/faq.html) · [Google API terms](https://developers.google.com/terms)
 
-## Behavior and limits
-
-- One open task per mode and per local user. A new wait stops if an existing runtime is detected. No cross-device lock.
-- Standard GPU shapes only. Targets are tried in the order requested, one per attempt. Standard and high-memory eligibility are shown separately. Never infer GPU memory from host memory.
-- Up to 12 logical attempts in two hours, at least 10 minutes apart. Options can reduce this budget. Only explicit capacity signals advance the list. Rate limits back off and ambiguous responses stop further creation. These settings do not guarantee availability or account standing. See the [Colab FAQ](https://research.google.com/colaboratory/faq.html) and [Google API terms](https://developers.google.com/terms).
-- A separate **10-minute claim window** starts when allocation is confirmed. Expiry closes the claim window. A worker normally checks once per minute. Actual release can be later due to sleep, logout, connectivity, permissions or service delays.
-- Before deleting, the worker checks original ownership, the current account binding, the exact resource and spec, and visible Jupyter activity. Activity blocks deletion. Uncertainty triggers bounded rechecks and then manual review. **Unverified resources may continue to bill.** Deletion is irreversible. An empty session list cannot exclude all external use.
-- No keepalive, training execution, account rotation or automatic re-acquisition after release. JSON output and events work with local coding agents. A separate MCP server is unnecessary.
-
-Run `./colab-radar --help` for the complete CLI. Type `./colab-radar menu` for the interactive launcher. For local tests and release criteria, see [Contributing](CONTRIBUTING.md).
+Colab Radar is an independent project with no affiliation with Google.
