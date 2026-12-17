@@ -12,7 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
-from .domain import PENDING, Attempt, Fault, Route, Task, iso
+from .domain import Attempt, Fault, Route, Task, iso
 
 
 def data_root() -> Path:
@@ -139,7 +139,12 @@ class Store:
                 raise Fault("invalid_route")
             task.return_to = route.via
             task.return_status = "waiting"
-        queue = task.return_status == "waiting" and task.state not in PENDING
+        # An unreserved notice may outlive the claim window while the Mac sleeps.
+        # Defer it until verification completes. Never rearm a reserved send.
+        defer = task.return_status == "queued" and task.awaiting_result(at)
+        if defer:
+            task.return_status = "waiting"
+        queue = task.return_status == "waiting" and not task.awaiting_result(at)
         if queue:
             task.return_status = "available" if task.return_to == "caller" else "queued"
         data = asdict(task)
@@ -167,9 +172,19 @@ class Store:
                         "INSERT INTO returns(task_id,destination,transport) VALUES(?,?,?)",
                         (task.task_id, route.destination, route.transport),
                     )
+                if defer:
+                    self.db.execute(
+                        "UPDATE returns SET queued_at=NULL,outcome=NULL WHERE task_id=?", (task.task_id,)
+                    )
                 if queue and task.return_status == "queued":
                     self.db.execute(
                         "UPDATE returns SET queued_at=?,outcome=? WHERE task_id=?",
+                        (at, task.state, task.task_id),
+                    )
+                elif task.return_status == "queued" and task.state in {"protected", "review", "released"}:
+                    # Login failures can move ready straight to review before a send.
+                    self.db.execute(
+                        "UPDATE returns SET queued_at=?,outcome=? WHERE task_id=? AND outcome='ready'",
                         (at, task.state, task.task_id),
                     )
                 if consume:

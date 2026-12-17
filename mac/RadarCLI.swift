@@ -15,7 +15,7 @@ struct ResultRow: Decodable, Sendable {
     let targets: [String]?
     let variant, accelerator, claimBy, nextCheckAt, waitUntil: String?
     let scans, attempts, attemptLimit, claimSecondsRemaining: Int?
-    let claimable, healthy, browserRequested, authorized, submitted: Bool?
+    let claimable, cancelling, healthy, browserRequested, authorized, submitted: Bool?
     let tier, scope: String?
     let specs: [Spec]?
 

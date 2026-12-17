@@ -68,7 +68,8 @@ struct RadarScope: View {
     private var status: String {
         switch model.state {
         case "waiting": return t("Waiting for capacity", "正在等可用设备")
-        case "creating": return t("Verifying request", "正在核对申请")
+        case "creating":
+            return model.cancelling ? t("Cancelling", "正在取消") : t("Verifying request", "正在核对申请")
         case "watching": return t("Watching assignments", "正在等分配")
         case "ready": return t("Ready to claim", "等待接手")
         case "claimed": return t("Claimed", "已接手")
@@ -90,7 +91,10 @@ struct RadarScope: View {
         case "waiting":
             return t("Attempts", "已申请") + "  \(model.task?.attempts ?? 0) / \(model.task?.attemptLimit ?? 0)"
         case "watching": return t("Checks", "已检查") + "  \(model.task?.scans ?? 0)  ·  " + t("Read only", "只读")
-        case "creating": return t("Waiting for the original request.", "正在等待原申请的结果。")
+        case "creating":
+            return model.cancelling
+                ? t("Stop requested. Still checking the original request.", "已请求停止，仍在核对原申请的结果。")
+                : t("Waiting for the original request.", "正在等待原申请的结果。")
         case "ready": return t("Unclaimed idle sessions may be released.", "到期后将检查并释放无人接手的空闲实例。")
         case "found": return t("Managed by your original client.", "由原客户端管理和释放。")
         case "claimed", "connected": return t("End this session yourself when done.", "使用结束后请自行关闭实例。")

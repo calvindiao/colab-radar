@@ -4,7 +4,7 @@
 
 **Open an assigned Google Colab GPU or TPU from your Mac.** Waiting for an A100? Let Radar check your account in the background and send a Mac notification when Colab assigns it. Claude Code and Codex can receive the result in the same local conversation.
 
-[**Download v0.3 alpha · Source ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) · [Release notes](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.1) · [简体中文](docs/zh-CN.md) · [Google setup](docs/google.md) · [Agent guide](docs/agents.md)
+[**Download v0.3 alpha · Source ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) · [Release notes](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.2) · [简体中文](docs/zh-CN.md) · [Google setup](docs/google.md) · [Agent guide](docs/agents.md) · [MIT License](LICENSE)
 
 <img src="docs/assets/mac.png" alt="Colab Radar on macOS with Connect selected and an A100 GPU as the target" width="510">
 
@@ -14,7 +14,7 @@ The preview needs no Google sign-in and uses no compute units. Choose either the
 
 **Mac window** · macOS 13+, Swift toolchain and Python 3.9+
 
-1. [Download the source ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) and unzip it.
+1. [Download the source ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) and unzip it.
 2. Double-click **Colab Radar.command** in Finder. The first launch builds the app locally.
 3. Choose **Try offline**. Switch between GPU and TPU, simulate an assignment, or skip ahead to see what happens if nobody claims it.
 
@@ -23,7 +23,7 @@ Keep `dist/Colab Radar.app` in the project folder. The app uses the Python envir
 **Terminal** · Python 3.9+ with the standard library
 
 ```sh
-git clone --depth 1 --branch v0.3.0-alpha.1 https://github.com/calvindiao/colab-radar.git
+git clone --depth 1 --branch v0.3.0-alpha.2 https://github.com/calvindiao/colab-radar.git
 cd colab-radar
 ./colab-radar demo
 ```

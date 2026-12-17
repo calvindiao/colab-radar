@@ -104,7 +104,7 @@ def snapshot(task: Task, now: float) -> dict:
     if task.state == "ready" and now >= task.claim_by:
         action = "Claim window closed. Release checks are pending."
     elif task.cancelling and task.state == "creating":
-        action = "Cancelled. Still checking the original request for a late allocation."
+        action = "Stop requested. Still checking the original request for a late allocation."
     elif task.kind == "watch" and task.state == "expired":
         action = "Watch finished without a matching assignment. No runtime was requested."
     return {
@@ -136,6 +136,7 @@ def snapshot(task: Task, now: float) -> dict:
         "error_code": task.error,
         "next_action": action,
         "notification_submitted": task.notified,
+        "cancelling": task.cancelling and task.state == "creating",
         "claimable": task.state == "ready" and now < task.claim_by,
         "claim_seconds_remaining": max(0, int(task.claim_by - now)) if task.state == "ready" else None,
     }

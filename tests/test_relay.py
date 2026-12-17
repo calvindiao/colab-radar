@@ -79,7 +79,29 @@ class RelayTests(unittest.TestCase):
         with patch.object(relay, "contact") as send:
             relay.deliver(self.db)
         send.assert_not_called()
-        self.assertEqual(self.db.task(KEY).return_status, "stale")
+        self.assertEqual(self.db.task(KEY).return_status, "waiting")
+        self.assertTrue(relay.receive(self.db, KEY, 0)[1])
+        task = self.db.task(KEY)
+        task.state = "protected"
+        self.db.save(task, "activity_detected")
+        with patch.object(relay, "contact") as notify:
+            relay.deliver(self.db)
+            relay.deliver(self.db)
+        notify.assert_called_once()
+        self.assertIn("protected", notify.call_args.args[1])
+
+    def test_review_supersedes_an_unreserved_ready_after_login_failure(self):
+        self.ready()
+        self.now += 610
+        task = self.db.task(KEY)
+        task.state, task.error = "review", "account_changed"
+        self.db.save(task, "account_changed")
+        with patch.object(relay, "contact") as send:
+            relay.deliver(self.db)
+            relay.deliver(self.db)
+        send.assert_called_once()
+        self.assertIn("review", send.call_args.args[1])
+        self.assertNotIn("Claim deadline", send.call_args.args[1])
 
     def test_busy_during_reservation_defers_without_repeating(self):
         self.ready()

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import __version__
-from .domain import CLAIM_SECONDS, PENDING, Fault, Route, Task, iso, valid_gpu
+from .domain import CLAIM_SECONDS, Fault, Route, Task, iso, valid_gpu
 from .store import Store
 
 DESTINATIONS = ("caller", "codex", "claude-cloud")
@@ -96,7 +96,7 @@ def receive(db: Store, key: str, seconds: int) -> tuple[Task, bool]:
     end = time.monotonic() + seconds
     while True:
         task = db.task(key)
-        if task.state not in PENDING:
+        if not task.awaiting_result(db.now()):
             return task, False
         left = end - time.monotonic()
         if left <= 0:
@@ -260,11 +260,10 @@ def _deliver(db: Store, task_id: Optional[str]):
         key = row["task_id"]
         task = db.task(key)
         now = db.now()
-        stale = (
-            task.state != row["outcome"]
-            or now - row["queued_at"] >= CLAIM_SECONDS
-            or (task.claim_by is not None and now >= task.claim_by)
-        )
+        if task.awaiting_result(now):
+            db.save(task, "return_deferred")
+            return
+        stale = task.state != row["outcome"] or now - row["queued_at"] >= CLAIM_SECONDS
         route = Route(task.return_to, row["destination"], row["transport"])
         task.return_status = "stale" if stale else ("simulated" if db.simulate else "unconfirmed")
         event = "return_reserved" if task.return_status == "unconfirmed" else "return_" + task.return_status

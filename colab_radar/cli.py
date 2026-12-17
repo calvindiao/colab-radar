@@ -531,7 +531,9 @@ def _dispatch(args):
             macos.wake_agent()
         if result.get("return_status") == "queued":
             relay.deliver(db, result["task_id"])
-            return snapshot(db.task(result["task_id"]), db.now())
+            # Keep command-specific fields, including handoff and browser results.
+            result["return_status"] = db.task(result["task_id"]).return_status
+            return result
         if cmd in ("wait", "watch") and args.return_to == "caller" and not db.simulate:
             task, timed_out = relay.receive(db, result["task_id"], args.max_minutes * 60 + 120)
             return {**snapshot(task, db.now()), "receive_timed_out": timed_out}

@@ -162,7 +162,9 @@ struct RadarWindow: View {
             HStack(spacing: 14) {
                 switch model.state {
                 case "waiting", "watching", "creating":
-                    Button(t("Stop waiting", "停止等待")) { model.perform(["cancel", id]) }
+                    Button(model.cancelling ? t("Stopping…", "正在停止…") : t("Stop waiting", "停止等待")) {
+                        model.perform(["cancel", id])
+                    }.disabled(model.cancelling)
                     if model.demo {
                         primary(t("Simulate a match", "模拟发现设备"), "forward") { model.perform(["advance", "300"]) }
                     } else {

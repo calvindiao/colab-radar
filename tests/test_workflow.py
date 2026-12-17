@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from colab_radar import cli
+from colab_radar.domain import Route
 from colab_radar.google import Colab, Reply
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,6 +110,68 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.tick(60)["state"], "ready")
         self.assertEqual(self.alert.call_count, 1)
         return t["task_id"]
+
+    def check_recovery_notice(self, outcome, *, sleep=610):
+        route = Route("codex", "synthetic", "/synthetic/socket")
+        with (
+            patch.object(cli.relay, "route_for", return_value=route),
+            patch.object(cli.relay, "contact") as send,
+        ):
+            self.invoke("wait", "--live", "--yes", "--return-to", "codex")
+            send.reset_mock()  # Exclude the availability probe.
+            self.assertEqual(self.tick()["state"], "creating")
+            self.busy = outcome == "protected"
+            if outcome == "review":
+                self.use(patch.object(Colab, "idle", side_effect=cli.Fault("activity_unknown")))
+            result = self.tick(sleep)
+            if outcome == "review":
+                self.assertEqual(result["state"], "checking")
+                send.assert_not_called()
+                self.tick(60)
+                result = self.tick(60)
+            self.assertEqual(result["state"], outcome)
+            self.assertEqual(self.removed, outcome == "released")
+            self.tick(60)
+            send.assert_called_once()
+            self.assertIn(outcome, send.call_args.args[1])
+            self.assertNotIn("Claim deadline", send.call_args.args[1])
+            self.assertEqual(result["return_status"], "submitted")
+
+    def test_sleep_past_claim_window_reports_protected_runtime(self):
+        self.check_recovery_notice("protected")
+
+    def test_sleep_past_claim_window_reports_uncertain_cleanup(self):
+        self.check_recovery_notice("review")
+
+    def test_exact_deadline_reports_confirmed_release(self):
+        self.check_recovery_notice("released", sleep=600)
+
+    def test_first_handoff_and_open_preserve_their_fields_when_a_notice_is_queued(self):
+        for command in ("handoff", "open"):
+            with self.subTest(command=command):
+                with patch.object(cli.relay, "deliver"):
+                    row = self.invoke("watch", "--simulate", "--once", "--return-to", "codex")
+                    self.assertEqual(row["return_status"], "queued")
+                result = self.invoke(command, row["task_id"], "--simulate")
+                self.assertEqual(result["return_status"], "simulated")
+                if command == "handoff":
+                    self.assertEqual(result["runtime_name"], "demo-a100")
+                else:
+                    self.assertFalse(result["browser_requested"])
+
+    def test_stopping_an_inflight_tpu_wait_is_visible_until_reconciled(self):
+        with patch.dict(KEY, {"accelerator": "V5E1", "variant": "VARIANT_TPU"}):
+            key = self.invoke("wait", "--tpu", "V5E1", "--live", "--yes")["task_id"]
+            self.assertFalse(self.tick()["cancelling"])
+            stop = self.invoke("cancel", key)
+            self.assertEqual(stop["state"], "creating")
+            self.assertTrue(stop["cancelling"])
+            self.assertTrue(self.invoke("status", key)["cancelling"])
+            self.assertFalse(self.removed)
+            result = self.tick(60)
+            self.assertFalse(result["cancelling"])
+            self.assertEqual(result["state"], "released")
+            self.assertTrue(self.removed)
 
     def test_deferred_worker_with_cli_claim(self):
         key = self.start()

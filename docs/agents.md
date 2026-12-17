@@ -29,7 +29,7 @@ Only use a push route when the user wants that destination notified. A notice ca
 
 If unavailable, use `caller`. Replace `--return-to caller` with `--return-to codex` or `--return-to claude-cloud` only after a successful check. These routes also work with a separately approved live wait. No agent daemon is started, and no destination is inferred from recent chats.
 
-The worker reserves at most one submission before contacting the agent. A failed or uncertain submission is not replayed. Check `return_status` in the task snapshot. `available` is a local result. `submitted` means the transport accepted a request, not that anyone read it. `unconfirmed` means the outcome is unknown. `stale` means that an obsolete result was skipped. The original Mac alert and claim deadline stay independent. A notice never claims, executes code or releases an instance.
+If the Mac wakes after the claim window closes, Radar skips the expired claim offer. A pending notice can then report the cleanup result, including a runtime that needs attention. The worker reserves at most one submission before contacting the agent. A failed or uncertain submission is not replayed. Check `return_status` in the task snapshot. `available` is a local result. `submitted` means the transport accepted a request, not that anyone read it. `unconfirmed` means the outcome is unknown. `stale` means that an obsolete result was skipped. The original Mac alert and claim deadline stay independent. A notice never claims, executes code or releases an instance.
 
 ## Choose one requester
 

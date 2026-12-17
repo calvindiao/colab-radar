@@ -4,7 +4,7 @@
 
 **在 Mac 上直接打开已分配的 Google Colab GPU 或 TPU。** 如果你正在等 A100，Radar 可以在后台检查账号，分配成功后发出 Mac 通知。Claude Code 和 Codex 也能在发起任务的本地对话中收到结果。
 
-[**下载 v0.3 预览版源码 ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) · [版本说明](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.1) · [English](../README.md) · [Google 配置](google.md) · [Agent 接入](agents.md)
+[**下载 v0.3 预览版源码 ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) · [版本说明](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.2) · [English](../README.md) · [Google 配置](google.md) · [Agent 接入](agents.md) · [MIT 许可证](../LICENSE)
 
 <img src="assets/mac-zh.png" width="510" alt="Mac 上的 Colab Radar 中文主窗口，默认查找已有 A100">
 
@@ -12,7 +12,7 @@
 
 离线体验无需登录 Google，也不会消耗计算单元。图形界面需要 macOS 13 或更高版本、Swift 工具链和 Python 3.9 或更高版本。
 
-1. [下载源码 ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.1.zip) 并解压。
+1. [下载源码 ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) 并解压。
 2. 在访达中双击 **Colab Radar.command**。首次启动时，程序会在本机编译应用。
 3. 点「离线体验」，切换 GPU 或 TPU，模拟分配设备，也可以快进 10 分钟查看无人接手时的处理结果。
 
@@ -49,7 +49,7 @@
 如果已经解压源码，只需要在项目目录执行最后一条命令。也可以用 Git 下载这个版本。演示使用临时数据库，无需安装额外依赖、登录 Google 或申请显卡。
 
 ```sh
-git clone --depth 1 --branch v0.3.0-alpha.1 https://github.com/calvindiao/colab-radar.git
+git clone --depth 1 --branch v0.3.0-alpha.2 https://github.com/calvindiao/colab-radar.git
 cd colab-radar
 ./colab-radar demo
 ```

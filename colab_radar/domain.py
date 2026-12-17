@@ -177,6 +177,12 @@ class Task:
     return_to: Optional[str] = None
     return_status: Optional[str] = None
 
+    def awaiting_result(self, now: float) -> bool:
+        # After wake, an expired ready record is waiting for cleanup, not a claim.
+        return self.state in PENDING or (
+            self.state == "ready" and (self.claim_by is None or now >= self.claim_by)
+        )
+
     @property
     def active(self) -> bool:
         return self.state in ACTIVE or (self.state == "found" and self.next_at is not None)

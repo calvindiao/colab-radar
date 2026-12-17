@@ -217,6 +217,9 @@ class Radar:
             return self._cleanup(task, reason)
         # A delayed recovery must never grant another full handoff window.
         task.claim_by = (attempt.started if recovered else now) + CLAIM_SECONDS
+        if now >= task.claim_by:
+            self._change(task, "checking", "expired_unclaimed", due=now, attempt=attempt)
+            return self._cleanup(task, "expired_unclaimed")
         self._change(task, "ready", "allocated", due=now, attempt=attempt)
         return self._alert(task)
 

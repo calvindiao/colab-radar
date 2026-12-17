@@ -34,6 +34,7 @@ final class RadarModel: ObservableObject {
 
     func t(_ en: String, _ zh: String) -> String { chinese ? zh : en }
     var state: String { task?.state ?? "idle" }
+    var cancelling: Bool { state == "creating" && task?.cancelling == true }
     var pending: Bool { ["watching", "waiting", "creating", "checking", "deleting", "ready"].contains(state) }
     var showTask: Bool { pending || ["review", "protected", "claimed", "connected", "found"].contains(state) }
     var selected: String { showTask ? task?.accelerator ?? task?.targets?.first ?? device : device }
