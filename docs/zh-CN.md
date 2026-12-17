@@ -1,4 +1,4 @@
-<img align="right" src="assets/radar.svg" width="92" height="92" alt="">
+<img align="right" src="assets/radar.svg" width="64" height="64" alt="">
 
 # Colab Radar 中文指南
 

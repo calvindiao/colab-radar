@@ -1,4 +1,4 @@
-<img align="right" src="docs/assets/radar.svg" width="92" height="92" alt="">
+<img align="right" src="docs/assets/radar.svg" width="64" height="64" alt="">
 
 # Colab Radar
 
@@ -19,11 +19,13 @@ cd colab-radar
 ./colab-radar demo
 ```
 
+The last three states show how each simulated wait ends.
+
 ```text
-Claim before deadline     waiting → creating → ready → claimed
-Unclaimed after 10 min    waiting → creating → ready → checking → deleting → released
-Existing activity         waiting → creating → ready → checking → protected
-A100 full, L4 accepted    waiting → creating → waiting → creating → ready → claimed
+Claim before deadline     creating → ready → claimed
+Unclaimed after 10 min    checking → deleting → released
+Existing activity         ready → checking → protected
+A100 full, L4 accepted    creating → ready → claimed
 ```
 
 Prefer a menu? Open **Colab Radar.command** in Finder. Press **L** for English, then **1** for the demo.
