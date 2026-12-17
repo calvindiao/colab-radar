@@ -4,6 +4,33 @@ Give **one process** responsibility for requesting a runtime. A person or an aut
 
 [Quick start](../README.md) · [Google setup](google.md) · [Recovery](google.md#recovery) · [Privacy](../SECURITY.md)
 
+## Get the result in the requesting thread
+
+The [Colab Radar skill](../skills/colab-radar/SKILL.md) runs the CLI from a trusted checkout. Optionally run `./scripts/install-skill.sh codex`, `./scripts/install-skill.sh claude` or `./scripts/install-skill.sh both`. This links the skill into `~/.agents/skills/colab-radar` or `~/.claude/skills/colab-radar` without overwriting another skill. Open a fresh session. To uninstall, remove only the links you installed. See [Codex skills](https://developers.openai.com/codex/skills/) and [Claude Code skills](https://code.claude.com/docs/en/skills).
+
+**Direct return** is the simple option for both clients. Have the initiating agent run this from the checkout, on the computer where Radar is installed.
+
+```sh
+./colab-radar watch --gpu A100 --max-minutes 60 --return-to caller --json
+```
+
+The Mac worker checks account assignments. The original shell command watches its own local task ID, returning one JSON result when the job changes to a state that requires attention. Keep the command attached to the originating tool session, or use the client’s background shell facility. If a shell timeout is likely, start the watch without `--return-to` and use `./colab-radar receive TASK_ID --timeout 300 --json` in that thread. A timeout returns `receive_timed_out: true`. Neither a timeout nor closing a listener cancels the task. Reconnect with the same ID. Do not issue another request.
+
+A cloud-only checkout cannot read the Mac database. If it has no approved local execution path, use an explicitly bound notification or have a person handle the Mac notification. Never copy Google credentials to a thread. A local tool can open an existing assignment with `./colab-radar connect --tpu V5E1` or use `open TASK_ID` for a previously verified job. Check hardware inside the notebook before reporting success.
+
+### Optional detached notices
+
+Only use a push route when the user wants that destination notified. A notice can wake a model, use its quota and appear as an input in that conversation. A direct return does not send a new chat message. Check the selected route on the Mac before starting. The checks below never post messages.
+
+| Destination | Check | Requirements |
+| --- | --- | --- |
+| Codex | `./colab-radar return-check codex` | Install the optional `.[codex]` extra in the Radar environment. The originating process supplies `CODEX_THREAD_ID`. A compatible [Codex app server](https://developers.openai.com/codex/app-server/) must already expose its private local Unix socket and know that thread. |
+| Claude Code cloud | `./colab-radar return-check claude-cloud` | Install and sign in to the [Claude CLI](https://code.claude.com/docs/en/claude-code-on-the-web) on the Mac. Supply the exact authorized cloud session in `COLAB_RADAR_CLAUDE_SESSION_ID` or a compatible cloud `CLAUDE_CODE_SESSION_ID`. The check verifies local authentication, not cloud delivery. A local session UUID is insufficient. |
+
+If unavailable, use `caller`. Replace `--return-to caller` with `--return-to codex` or `--return-to claude-cloud` only after a successful check. These routes also work with a separately approved live wait. No agent daemon is started, and no destination is inferred from recent chats.
+
+The worker reserves at most one submission before contacting the agent. A failed or uncertain submission is not replayed. Check `return_status` in the task snapshot. `available` is a local result. `submitted` means the transport accepted a request, not that anyone read it. `unconfirmed` means the outcome is unknown. `stale` means that an obsolete result was skipped. The original Mac alert and claim deadline stay independent. A notice never claims, executes code or releases an instance.
+
 ## Choose one requester
 
 | Who requests the GPU? | Start | When the GPU appears | Who ends it? |
@@ -26,7 +53,7 @@ Copy the local `task_id` into `TASK_ID` below. The second check finds the simula
 
 ```sh
 ./colab-radar handoff TASK_ID --simulate --json
-printf '%s\n' '{"runtime_name":"runtimes/demo-a100","gpu":"A100","memory_mib":40960}' |
+printf '%s\n' '{"runtime_name":"demo-a100","gpu":"A100","memory_mib":40960}' |
   ./colab-radar confirm TASK_ID --simulate --json
 ./colab-radar events --task TASK_ID --simulate --json
 ```
@@ -77,7 +104,7 @@ First read the [supervised test requirements](google.md#supervised-live-test-onl
 | `claimed` or `found` | Stop requesting. Keep the task ID for the connection report. | Run `handoff`, connect to that exact resource, verify the hardware, then send the report to `confirm`. |
 | Work finished or connection failed | Keep further allocations stopped. | Check the original runtime and end it in your client when safe. |
 
-Only an explicit authorization for this wait permits an agent to use `wait --live --yes`. Sign-in, eligibility, and previous runs do not authorize spending compute units or claiming a runtime. Radar emits local events. Your integration handles any cross-agent messages.
+Only an explicit authorization for this wait permits an agent to use `wait --live --yes`. Sign-in, eligibility, and previous runs do not authorize spending compute units or claiming a runtime. Radar can return a bounded notice to the chosen thread. Only a separate authorized action may claim the device.
 
 ## Report a connection
 
@@ -100,6 +127,8 @@ Have the authorized local client send a single JSON line to `./colab-radar confi
 Radar checks the current assignment again and rejects a missing or changed runtime or a conflicting report. A repeated identical report for the same active runtime has no additional effect. The event records a client assertion. It cannot prove that training started or is still running. Check `connection_reported_at` and `client_memory_mib` on the local snapshot.
 
 On the first accepted report Radar saves `connection_reported`, then submits a Mac notification. If that fails, the connection record remains. Check `connection_notification_submitted` separately from `notification_submitted`, which describes the initial GPU alert. Simulation records both outcomes without displaying notifications.
+
+For a TPU, report only the exact runtime name and observed TPU code. A simulated example is `{"runtime_name":"demo-v5e1","tpu":"V5E1"}`. Do not invent a GPU memory value. Task and event JSON includes `variant`, `accelerator` and the appropriate GPU or TPU field.
 
 ## Consume events reliably
 

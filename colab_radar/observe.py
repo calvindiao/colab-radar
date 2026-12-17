@@ -16,21 +16,26 @@ MAX_WATCH = 5 * 3600
 Notify = Callable[[str, str], bool]
 
 
-def discovery(inventory: Inventory, requested: list[str], source: str, now: float) -> dict:
+def discovery(inventory: Inventory, requested: list[str], source: str, now: float, variant="GPU") -> dict:
+    def rows(devices):
+        return [
+            {
+                "ref": r.ref,
+                r.spec.variant.lower(): r.spec.gpu,
+                "shape": r.spec.shape,
+                "matches": r.spec.variant == variant and r.spec.gpu in requested,
+            }
+            for r in devices
+        ]
+
     return {
         "source": source,
         "checked_at": iso(now),
         "targets": requested,
         "assigned_count": inventory.total,
-        "gpus": [
-            {
-                "ref": r.ref,
-                "gpu": r.spec.gpu,
-                "shape": r.spec.shape,
-                "matches": r.spec.gpu in requested,
-            }
-            for r in inventory.gpus
-        ],
+        "variant": variant,
+        "gpus": rows(inventory.gpus),
+        "tpus": rows(inventory.tpus),
         "creates_runtime": False,
         "inventory": "unknown",
     }
@@ -39,6 +44,10 @@ def discovery(inventory: Inventory, requested: list[str], source: str, now: floa
 def validate_watch(interval: int, duration: int, ref: Optional[str]):
     if not MIN_POLL <= interval <= MAX_WATCH or not 0 < duration <= MAX_WATCH:
         raise Fault("invalid_watch")
+    validate_ref(ref)
+
+
+def validate_ref(ref: Optional[str]):
     if ref is not None and not re.fullmatch("[0-9a-f]{24}", ref):
         raise Fault("invalid_ref")
 
@@ -54,6 +63,8 @@ def start_watch(
     ref: Optional[str],
     once: bool,
     scenario: Optional[str],
+    variant="GPU",
+    route=None,
 ) -> Task:
     validate_watch(interval, duration, ref)
     if db.current():
@@ -70,12 +81,13 @@ def start_watch(
         scenario,
         state="watching",
         kind="watch",
+        variant=variant,
         source=source,
         filter_ref=ref,
         cli_path=getattr(reader, "path", None),
         cli_public_api=getattr(reader, "public_api", None),
     )
-    db.save(task, "watch_started")
+    db.save(task, "watch_started", route=route)
     return task
 
 
@@ -109,7 +121,9 @@ def stop_watch(db: Store, task: Task, notify: Notify, error: Optional[str] = Non
     db.save(task, error or "watch_finished")
     if error:
         try:
-            notify("GPU watch stopped", f"Task {task.task_id}: {error}. No runtime was requested.")
+            notify(
+                f"{task.variant} watch stopped", f"Task {task.task_id}: {error}. No runtime was requested."
+            )
         except Exception:
             pass
     return task
@@ -128,7 +142,7 @@ def scan(db: Store, task: Task, reader: Reader, notify: Notify) -> Task:
     task.checks += 1
     db.save(task, "scan_started")
     try:
-        match = reader.inventory().match(task.targets, task.filter_ref)
+        match = reader.inventory().match(task.targets, task.filter_ref, variant=task.variant)
     except Fault as exc:
         return stop_watch(db, task, notify, exc.code)
     if match:
@@ -144,31 +158,44 @@ def external_runtime(task: Task, reader: Reader) -> Runtime:
         raise Fault("account_changed")
     if not task.external_ref or not task.gpu:
         raise Fault("unproven_owner")
-    current = reader.inventory().match([task.gpu], task.external_ref)
+    current = reader.inventory().match([task.gpu], task.external_ref, variant=task.variant)
     if not current or current.spec.shape != task.shape:
         raise Fault("runtime_changed")
     return current
 
 
-def read_receipt(data: str) -> tuple[str, str, int]:
+Receipt = tuple[str, str, Optional[int]]
+
+
+def read_receipt(data: str) -> Receipt:
     """Only consume a narrowly shaped report from the authorized local client."""
     try:
         obj = json.loads(data)
-        if not isinstance(obj, dict) or set(obj) != {"runtime_name", "gpu", "memory_mib"}:
+        if not isinstance(obj, dict) or set(obj) not in (
+            {"runtime_name", "gpu", "memory_mib"},
+            {"runtime_name", "tpu"},
+        ):
             raise ValueError
-        name, gpu, memory = obj["runtime_name"], obj["gpu"], obj["memory_mib"]
+        name, gpu, memory = obj["runtime_name"], obj.get("gpu", obj.get("tpu")), obj.get("memory_mib")
         if not isinstance(name, str) or not name or len(name) > 256 or not valid_gpu(gpu):
             raise ValueError
-        if type(memory) is not int or not 0 < memory <= 1048576:
+        if "gpu" in obj and (type(memory) is not int or not 0 < memory <= 1048576):
             raise ValueError
         return name, gpu, memory
     except (ValueError, RecursionError, TypeError):
         raise Fault("invalid_receipt") from None
 
 
-def confirm(db: Store, task: Task, current: Runtime, receipt: tuple[str, str, int], notify: Notify) -> Task:
+def confirm(db: Store, task: Task, current: Runtime, receipt: Receipt, notify: Notify) -> Task:
     name, gpu, memory = receipt
-    if name != current.name or gpu != current.spec.gpu or gpu != task.gpu:
+    reported = "TPU" if memory is None else "GPU"
+    if (
+        name != current.name
+        or gpu != current.spec.gpu
+        or gpu != task.gpu
+        or task.variant != reported
+        or current.spec.variant != reported
+    ):
         raise Fault("receipt_mismatch")
     if task.state == "connected":
         if memory != task.memory_mib:
@@ -181,9 +208,10 @@ def confirm(db: Store, task: Task, current: Runtime, receipt: tuple[str, str, in
     # The receipt must survive notification failure. A replay never rings twice.
     db.save(task, "connection_reported")
     try:
+        hardware = f"{memory} MiB" if memory is not None else "a TPU"
         task.report_notified = notify(
             f"{gpu} connection reported",
-            f"Task {task.task_id}. The client reported {memory} MiB. Manage it in the original client.",
+            f"Task {task.task_id}. The client reported {hardware}. Manage it in the original client.",
         )
     except Exception:
         task.report_notified = False

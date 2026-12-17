@@ -120,6 +120,38 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("runtime_name", self.invoke("status"))
         self.assertEqual(self.invoke("handoff", key)["runtime_name"], self.name)
 
+    def test_owned_open_requires_claim_and_never_guesses_an_endpoint(self):
+        key = self.start()
+        with patch("subprocess.run") as run:
+            self.assertEqual(self.invoke("connect", rc=2)["error_code"], "already_running")
+            self.assertEqual(
+                self.invoke("connect", "--source", "api", rc=2)["error_code"], "already_running"
+            )
+            self.assertEqual(self.invoke("open", key, rc=2)["error_code"], "not_claimed")
+            self.invoke("claim", key)
+            self.assertEqual(self.invoke("open", key, rc=2)["error_code"], "no_browser_endpoint")
+            self.assertEqual(self.invoke("status")["state"], "claimed")
+            run.assert_not_called()
+
+    def test_tpu_uses_same_unclaimed_release_deadline(self):
+        tpu = {"accelerator": "V5E1", "variant": "VARIANT_TPU"}
+        with patch.dict(KEY, tpu):
+            self.invoke("wait", "--tpu", "V5E1", "--live", "--yes")
+            self.assertEqual(self.tick()["state"], "creating")
+            self.assertEqual(self.tick(60)["tpu"], "V5E1")
+            self.assertTrue(self.tick(599)["claimable"])
+            self.tick(1)
+            self.assertTrue(self.removed)
+
+    def test_tpu_request_receiving_gpu_cannot_delete_or_claim(self):
+        with patch.dict(KEY, {"accelerator": "V5E1", "variant": "VARIANT_TPU"}):
+            self.invoke("wait", "--tpu", "V5E1", "--live", "--yes")
+            self.assertEqual(self.tick()["state"], "creating")
+        result = self.tick(60)
+        self.assertEqual(result["state"], "review")
+        self.assertFalse(result["claimable"])
+        self.assertFalse(self.removed)
+
     def test_external_runtime_at_preflight_never_becomes_a_deletion_target(self):
         name = "runtimes/cr-" + "f" * 32
         self.assigned = [{"name": name, "runtimeSpec": KEY}]

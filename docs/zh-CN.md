@@ -2,11 +2,41 @@
 
 # Colab Radar 中文指南
 
-**在 Mac 上查看 Google Colab 已分配的显卡，收到通知后交给训练客户端。** 如果已有网页或其他工具负责申请，选择只读监看即可。你也可以单独授权 Radar 申请新实例。
+**在 Mac 上查找并打开已分配的 Colab GPU 或 TPU，也可以让 Claude Code 和 Codex 在原线程接收结果。** 如果已有网页或其他工具负责申请，选择只读监看即可。你也可以单独授权 Radar 申请新实例。
 
 [English](../README.md) · [Google 配置](google.md) · [Agent 接入](agents.md) · [故障处理](google.md#recovery) · [隐私说明](../SECURITY.md)
 
-当前为 Alpha 版。已在 macOS 上验证官方 CLI 0.8.1 查询已有实例、Google 只读登录、钥匙串复用、显卡资格查询和提交系统通知。接手回报和自动清理有离线测试。Radar 从实际申请、连接同一实例到自动释放的完整流程仍需有人在场实测。
+当前为 v0.3 Alpha 版。已在 macOS 上验证官方 CLI 0.8.1 查询已有实例、Google 只读登录、钥匙串复用、显卡资格查询和提交系统通知。接手回报和自动清理有离线测试。Radar 从实际申请、连接同一实例到自动释放的完整流程仍需有人在场实测。
+
+<img src="assets/mac-zh.png" width="510" alt="Mac 上的 Colab Radar 中文主窗口，默认查找已有 A100">
+
+## 使用 Mac 窗口
+
+从仓库克隆代码后，在 Finder 双击 **Colab Radar.command**。首次会使用本机的 Swift 工具链构建窗口，需要 macOS 13 或更高版本。以后可以直接打开 `dist/Colab Radar.app`。请保留整个项目目录，更新 Swift 文件或移动项目后重新运行 `./scripts/build-mac.sh`。若没有编译环境，仍可使用终端菜单。
+
+| 功能 | 使用场景 | 费用与实例归属 |
+| --- | --- | --- |
+| **连接已有** | 选择 GPU 或 TPU 及其型号，点击「查找并打开 Colab」。有多个匹配项时手动选择。 | 只查账号已有的实例。原客户端负责关闭，原实例仍可能计费。 |
+| **等卡通知** | 已有其他客户端负责申请，Radar 每 5 分钟读取一次分配结果。 | 发现匹配设备时通知，不创建或释放实例。 |
+| **限时申请** | 希望 Radar 帮忙申请时，先核对型号、次数和时间，再明确确认。 | 分配成功就可能扣费。接手后需自行关闭。 |
+
+默认使用已登录的 [Google Colab CLI](https://github.com/googlecolab/google-colab-cli)。在终端运行一次 `colab sessions` 完成登录。也可在「账号与设置」里切换到 Radar API，列出实例需要管理权限。只读登录能查看账号资格。后台等待和限时申请需要先在设置里启用后台检查。
+
+点击「离线体验」可以模拟整个流程。体验模式不访问 Google、不发真实通知，也不会打开真实实例。退出体验后再使用真实账号。窗口默认跟随系统语言，可以在设置中切换中英文。
+
+### 训练和渲染
+
+用 `./colab-radar connect --gpu A100` 或 `./colab-radar connect --tpu V5E1` 打开已分配设备。已有任务则使用 `./colab-radar open TASK_ID`。程序只在能核验地址时尝试打开空白笔记本。网页打开后，请核对账号、连接状态和实际设备，再运行训练、视频渲染或其他代码。TPU 适用于支持它的训练框架，需要 CUDA 的渲染任务请选择 GPU。Radar 不会代为上传文件或运行工作负载。
+
+### 在发起任务的 Agent 线程里接收
+
+在本机项目目录运行 `./scripts/install-skill.sh both`，可选地为 Claude Code 和 Codex 各添加一个技能链接。也可以把 `both` 改为 `claude` 或 `codex`。无需启动 MCP 服务。
+
+```sh
+./colab-radar watch --gpu A100 --max-minutes 60 --return-to caller --json
+```
+
+这条命令让原线程等待本地结果。工具调用提前超时时，先用 `status --json` 找回任务号，再用 `receive TASK_ID --timeout 300 --json` 接着等。关闭等待命令不会取消后台任务。纯云端会话无法直接读取 Mac 的本地任务。如需向指定线程推送，请先查看[可选推送配置](agents.md#optional-detached-notices)。推送可能唤醒模型。收到通知不会自动接手，也不会延长倒计时。
 
 ## 先用一分钟试试
 
@@ -18,7 +48,7 @@ cd colab-radar
 ./colab-radar demo
 ```
 
-也可以在 Finder 中双击 **Colab Radar.command**。菜单默认打开离线模拟，按 **L** 切换语言，按 **Q** 退出。每个场景都可以独立试用。
+也可以运行 `./colab-radar menu`。终端菜单默认打开离线模拟，按 **L** 切换语言，按 **Q** 退出。每个场景都可以独立试用。
 
 | 想看什么 | 菜单操作 | 预期结果 |
 | --- | --- | --- |
@@ -61,8 +91,8 @@ cd colab-radar
 > [Google 的规格接口](https://developers.google.com/colab/api/reference/rest/v1beta/runtimespecs/list)能查账号可以申请哪些显卡，不能查实时库存。**分配成功就可能开始消耗计算单元（CU）**，即使你没看到通知。
 
 1. 按[环境配置](google.md)安装可选依赖，在自己的 Google Cloud 项目中启用 Colab API，创建桌面 OAuth 客户端。把下载的 JSON 保存在仓库之外。
-2. 按[首次配置说明](google.md#read-only-first)保存桌面客户端。双击 **Sign in with Google.command** 或在菜单按 **S**，在浏览器只读授权后自动查看订阅等级和可申请的 GPU。下次打开菜单按 **G → 1** 可复用登录。这里显示的是 Colab 返回的订阅等级。它不能确认 Google AI 套餐、实时库存、剩余 CU 或显存容量。
-3. 用 `./colab-radar plan --gpu A100` 在本地预览。默认只等 A100。仅在确实接受两种型号时才填 `A100,L4`。当前只申请标准配置。主机内存规格无法说明 GPU 显存有多大。
+2. 按[首次配置说明](google.md#read-only-first)保存桌面客户端。双击 **Sign in with Google.command** 或在菜单按 **S**，在浏览器只读授权后自动查看订阅等级和可申请的 GPU 和 TPU。下次打开菜单按 **G → 1** 可复用登录。这里显示的是 Colab 返回的订阅等级。它不能确认 Google AI 套餐、实时库存、剩余 CU 或显存容量。
+3. 用 `./colab-radar plan --gpu A100` 在本地预览。默认只等 A100。TPU 可以使用 `--tpu V5E1,V6E1`，不要同时指定 GPU 和 TPU。仅在确实接受两种型号时才填 `A100,L4`。当前只申请标准配置。主机内存规格无法说明 GPU 显存有多大。
 
 每轮最多等待 **2 小时**，最多申请 **12 次**，两次申请至少间隔 **10 分钟**。遇到限流会延长间隔，再尝试同一型号。只有明确缺卡才轮到下一款已选型号。申请结果不明时，Radar 会核对原请求，停止新申请。分配后另有最多 **10 分钟**的接手时间，请以通知或 `claim_by` 为准。
 

@@ -22,7 +22,11 @@ The OAuth flow test uses the optional Google dependencies and a mocked browser c
 | `sim.py` | Offline provider with a persistent virtual clock and synthetic outcomes |
 | `auth.py`, `google.py` | Optional desktop OAuth, Keychain and the public REST adapter |
 | `macos.py` | Notifications and per-user launchd registration |
+| `notebook.py` | Single-read connect and verified Colab browser links |
+| `relay.py` | Task-specific local waits and opt-in, one-shot agent notices |
 | `cli.py`, `display.py`, `menu.py` | Commands, stable JSON views and interactive launcher |
+
+The native SwiftUI client in `mac/` consumes the same public JSON as a local agent. On macOS, run `./scripts/build-mac.sh` then `open "dist/Colab Radar.app" --args --preview` for a simulation-only window. Try Connect, Watch and Request with both device types. Exercise an explicit claim and a skipped 10-minute window. The demo must never start a browser, install a worker or change a Google login. Only commit source and synthetic UI images, never the built app.
 
 Preserve one active task per mode, one remote writer and the claim barrier. Never turn an uncertain response into another creation. A read-only operation cannot create or delete a runtime. Tests should use synthetic inputs and a controlled clock. Include a regression test for any change to retry, cleanup, credential handling or output redaction.
 

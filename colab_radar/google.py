@@ -71,18 +71,24 @@ def request(method, url, headers, payload=None):
 
 
 def _spec(data):
-    if not isinstance(data, dict) or data.get("variant") != "VARIANT_GPU":
+    if not isinstance(data, dict) or data.get("variant") not in ("VARIANT_GPU", "VARIANT_TPU"):
         raise Fault("invalid_response")
     gpu, shape = data.get("accelerator"), data.get("shape")
     if not valid_gpu(gpu) or shape not in ("SHAPE_STANDARD", "SHAPE_HIGHMEM"):
         raise Fault("invalid_response")
-    return Spec(gpu, shape[6:])
+    return Spec(gpu, shape[6:], data["variant"][8:])
+
+
+def _endpoint(data):
+    info = data.get("connectionInfo")
+    value = info.get("endpoint") if isinstance(info, dict) else None
+    return value if isinstance(value, str) else None
 
 
 def _runtime(data):
     if not isinstance(data, dict) or not NAME.fullmatch(str(data.get("name", ""))):
         raise Fault("invalid_response")
-    return Runtime(data["name"], _spec(data.get("runtimeSpec")))
+    return Runtime(data["name"], _spec(data.get("runtimeSpec")), _endpoint(data))
 
 
 def _failure(error):
@@ -176,7 +182,7 @@ class Colab:
             if not isinstance(item, dict) or not isinstance(item.get("key"), dict):
                 raise Fault("invalid_response")
             key = item["key"]
-            if key.get("variant") != "VARIANT_GPU":
+            if key.get("variant") not in ("VARIANT_GPU", "VARIANT_TPU"):
                 continue
             spec = _spec(key)
             # False proto3 booleans can be omitted from a JSON response.
@@ -194,6 +200,7 @@ class Colab:
         if not isinstance(records, list) or data.get("nextPageToken"):
             raise Fault("invalid_response")
         gpus = []
+        tpus = []
         seen = set()
         for item in records:
             if not isinstance(item, dict) or not isinstance(item.get("runtimeSpec"), dict):
@@ -204,8 +211,10 @@ class Colab:
             seen.add(name)
             spec = item["runtimeSpec"]
             if spec.get("variant") == "VARIANT_GPU":
-                gpus.append(Runtime(name, _spec(spec)))
-        return Inventory(len(records), tuple(gpus))
+                gpus.append(Runtime(name, _spec(spec), _endpoint(item)))
+            elif spec.get("variant") == "VARIANT_TPU":
+                tpus.append(Runtime(name, _spec(spec), _endpoint(item)))
+        return Inventory(len(records), tuple(gpus), tuple(tpus))
 
     def has_instances(self):
         return self.inventory().total > 0
@@ -214,7 +223,13 @@ class Colab:
         if not NAME.fullmatch("runtimes/" + runtime_id) or uuid.UUID(request_id).version != 4:
             raise Fault("invalid_request")
         params = urlencode({"requestId": request_id, "runtimeId": runtime_id})
-        key = {"accelerator": spec.gpu, "variant": "VARIANT_GPU", "shape": "SHAPE_" + spec.shape}
+        if spec.variant not in ("GPU", "TPU") or not valid_gpu(spec.gpu) or spec.shape != "STANDARD":
+            raise Fault("invalid_request")
+        key = {
+            "accelerator": spec.gpu,
+            "variant": "VARIANT_" + spec.variant,
+            "shape": "SHAPE_" + spec.shape,
+        }
         return _allocation(self._call("/runtimes?" + params, "POST", {"runtimeSpec": key}))
 
     def poll(self, operation):

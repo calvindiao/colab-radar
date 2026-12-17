@@ -31,6 +31,10 @@ jobs:
           python -B -m unittest discover -v
           ./colab-radar demo
           ./colab-radar plan --gpu A100,L4 --json
+          ./colab-radar plan --tpu V5E1 --json
+      - name: Build the native Mac window
+        if: runner.os == 'macOS'
+        run: ./scripts/build-mac.sh
       - name: Check source
         if: matrix.google
         run: |
