@@ -2,17 +2,21 @@
 
 # Colab Radar
 
-**Open an assigned Google Colab GPU or TPU from your Mac.** Waiting for an A100? Let Radar check your account in the background and send a Mac notification when Colab assigns it. Claude Code and Codex can receive the result in the same local conversation.
+**Use the GPU you already have in Google Colab with Claude Code or Codex on your Mac.** Radar can verify the GPU, run an approved Python script and bring back results. The handoff uses the existing VM without opening an SSH tunnel or requesting another GPU.
 
-[**Download v0.3 alpha · Source ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) · [Release notes](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.2) · [简体中文](docs/zh-CN.md) · [Google setup](docs/google.md) · [Agent guide](docs/agents.md) · [MIT License](LICENSE)
+[**Download v0.4 Alpha 1 · Source ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.4.0-alpha.1.zip) · [Release notes](https://github.com/calvindiao/colab-radar/releases/tag/v0.4.0-alpha.1) · [简体中文](docs/zh-CN.md) · [Google setup](docs/google.md) · [Agent guide](docs/agents.md) · [MIT License](LICENSE)
 
-<img src="docs/assets/mac.png" alt="Colab Radar on macOS with Connect selected and an A100 GPU as the target" width="510">
+<img src="docs/assets/mac.png" alt="Offline demo of an A100 verified in Colab Radar on macOS" width="510">
 
 ## Already have a GPU in your browser?
 
-**Local development preview.** This feature requires the current checkout. The linked v0.3 Alpha 2 archive has the earlier workflow. Use [Google Colab CLI 0.8.1](https://pypi.org/project/google-colab-cli/0.8.1/) with the same Google account and run `./scripts/install-skill.sh both`. Open a fresh local Claude Code or Codex session.
+1. [Download and unzip the source](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.4.0-alpha.1.zip). In Terminal, open the extracted folder. Use [Google Colab CLI 0.8.1](https://pypi.org/project/google-colab-cli/0.8.1/) and sign in with the same account as your notebook.
+2. Run `./scripts/install-skill.sh both` and start a fresh **local** Claude Code or Codex chat.
+3. Ask the agent to verify the GPU. In the Mac app you can also choose **Agent → Find my GPU → Copy agent prompt**. Paste the prompt into one chat only.
 
-Choose **Agent → Find my GPU** and paste the handoff prompt into one chat. Radar checks the actual model and memory on the assigned VM. You can then authorize individual scripts and file transfers. End the runtime in Colab when finished. [Setup, commands and recovery](docs/agents.md#use-a-browser-gpu).
+> Use colab-radar to connect to the A100 I just got in the browser. Check only the model and memory. Don't start training or request another runtime.
+
+**Experimental.** The bridge uses internal interfaces in CLI 0.8.1. We tested the packaged flow with simulated services. Live end-to-end verification is pending. A separate Python kernel may start on the same VM. Authorize files and scripts separately. **Detaching does not stop billing.** End the runtime in Colab after saving your results. [Setup and recovery](docs/agents.md#use-a-browser-gpu).
 
 ## Try it offline
 
@@ -20,16 +24,16 @@ The preview needs no Google sign-in and uses no compute units. Choose either the
 
 **Mac window** · macOS 13+, Swift toolchain and Python 3.9+
 
-1. [Download the source ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) and unzip it.
+1. [Download the source ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.4.0-alpha.1.zip) and unzip it.
 2. Double-click **Colab Radar.command** in Finder. The first launch builds the app locally.
-3. Choose **Try offline**. Switch between GPU and TPU, simulate an assignment, or skip ahead to see what happens if nobody claims it.
+3. Choose **Try offline → Agent → Find my GPU → Simulate handoff**. Try **Detach** after verification. The other modes also support GPU and TPU simulations.
 
 Keep `dist/Colab Radar.app` in the project folder. The app uses the Python environment in that folder when available. To rebuild after moving the folder, run `./scripts/build-mac.sh`.
 
 **Terminal** · Python 3.9+ with the standard library
 
 ```sh
-git clone --depth 1 --branch v0.3.0-alpha.2 https://github.com/calvindiao/colab-radar.git
+git clone --depth 1 --branch v0.4.0-alpha.1 https://github.com/calvindiao/colab-radar.git
 cd colab-radar
 ./colab-radar demo
 ```

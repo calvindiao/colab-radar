@@ -2,15 +2,15 @@
 
 # Colab Radar 中文指南
 
-**在 Mac 上直接打开已分配的 Google Colab GPU 或 TPU。** 如果你正在等 A100，Radar 可以在后台检查账号，分配成功后发出 Mac 通知。Claude Code 和 Codex 也能在发起任务的本地对话中收到结果。
+**在 Colab 网页拿到 GPU 后，让 Mac 上的 Claude Code 或 Codex 接手。** Radar 可以核验显卡，按你的授权传文件、运行 Python 脚本、取回结果。接手时继续用原来的虚拟机，无需 SSH 隧道，也不会再申请一张卡。
 
-[**下载 v0.3 预览版源码 ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) · [版本说明](https://github.com/calvindiao/colab-radar/releases/tag/v0.3.0-alpha.2) · [English](../README.md) · [Google 配置](google.md) · [Agent 接入](agents.md) · [MIT 许可证](../LICENSE)
+[**下载 v0.4 Alpha 1 源码 ZIP**](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.4.0-alpha.1.zip) · [版本说明](https://github.com/calvindiao/colab-radar/releases/tag/v0.4.0-alpha.1) · [English](../README.md) · [Google 配置](google.md) · [Agent 接入](agents.md) · [MIT 许可证](../LICENSE)
 
-<img src="assets/mac-zh.png" width="510" alt="Mac 上的 Colab Radar 中文主窗口，默认查找已有 A100">
+<img src="assets/mac-zh.png" width="510" alt="Mac 离线演示，已核验模拟 A100 的型号和显存">
 
 ## 网页拿到 GPU 后，交给 Claude Code 或 Codex
 
-这个功能在本地开发版中提供，页面上方的 v0.3 Alpha 2 源码包尚未包含。需要本机 Agent 和同一个 Google 账号，不需要额外的 SSH 服务或 Radar 管理权限。
+**实验功能。** v0.4 Alpha 1 使用 Google 官方 CLI 0.8.1 的内部接口。新版已通过模拟测试，真实网页实例的完整接管仍待验证。请先下载并解压上方源码包。
 
 1. 使用官方 `google-colab-cli 0.8.1`。尚未安装时可用 `uv tool install google-colab-cli==0.8.1`。在自己的终端运行 `colab sessions` 登录。
 2. 在项目目录运行一次 `./scripts/install-skill.sh both`，然后新开一个本地 Claude Code 或 Codex 对话。
@@ -25,9 +25,9 @@
 
 离线体验无需登录 Google，也不会消耗计算单元。图形界面需要 macOS 13 或更高版本、Swift 工具链和 Python 3.9 或更高版本。
 
-1. [下载源码 ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.3.0-alpha.2.zip) 并解压。
+1. [下载源码 ZIP](https://github.com/calvindiao/colab-radar/archive/refs/tags/v0.4.0-alpha.1.zip) 并解压。
 2. 在访达中双击 **Colab Radar.command**。首次启动时，程序会在本机编译应用。
-3. 点「离线体验」，切换 GPU 或 TPU，模拟分配设备，也可以快进 10 分钟查看无人接手时的处理结果。
+3. 依次点击「离线体验 → 交给 AI → 查找已分配的显卡 → 模拟接手」。看到「显卡已核验」后，试试「解除关联」。其他模式也支持模拟 GPU 和 TPU。
 
 以后可以直接打开 `dist/Colab Radar.app`。请保留整个项目目录。移动项目后，运行 `./scripts/build-mac.sh` 重新构建。也可以使用下方的终端菜单，无需安装 Swift。
 
@@ -63,7 +63,7 @@
 如果已经解压源码，只需要在项目目录执行最后一条命令。也可以用 Git 下载这个版本。演示使用临时数据库，无需安装额外依赖、登录 Google 或申请显卡。
 
 ```sh
-git clone --depth 1 --branch v0.3.0-alpha.2 https://github.com/calvindiao/colab-radar.git
+git clone --depth 1 --branch v0.4.0-alpha.1 https://github.com/calvindiao/colab-radar.git
 cd colab-radar
 ./colab-radar demo
 ```

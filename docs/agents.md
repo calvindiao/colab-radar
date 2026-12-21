@@ -6,7 +6,7 @@ Give **one process** responsibility for requesting a runtime. A person or an aut
 
 ## Use a browser GPU
 
-This checkout includes an experimental local bridge for GPUs. The v0.3 Alpha 2 release predates it. Both clients use the same skill. A remote-only agent needs an approved way to execute on the Mac. No SSH server or extra Radar OAuth grant is required.
+The experimental GPU bridge in v0.4 Alpha 1 uses internal interfaces in Google Colab CLI 0.8.1. Live end-to-end verification is pending. Both clients use the same skill. A remote-only agent needs an approved way to execute on the Mac. No SSH server or extra Radar OAuth grant is required.
 
 1. Install [Google's CLI 0.8.1](https://pypi.org/project/google-colab-cli/0.8.1/) in its own environment with `uv tool install google-colab-cli==0.8.1` if needed. Check the account with `colab sessions` in a private terminal. Use the same Google account in the browser. Leave any existing training client alone.
 2. Run `./scripts/install-skill.sh both` in this checkout. Start a new **local** Claude Code or Codex session.
