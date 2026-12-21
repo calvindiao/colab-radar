@@ -19,6 +19,7 @@ The OAuth flow test uses the optional Google dependencies and a mocked browser c
 | `engine.py` | Allocation intent, recovery, handoff, claim deadlines, guarded cleanup |
 | `observe.py` | Bounded assignment checks, external references and client connection reports |
 | `colab_cli.py` | Isolated reads from the official CLI with a strict output parser |
+| `attach.py`, `_web_client.py` | Local browser GPU links and isolated, version-specific CLI operations |
 | `sim.py` | Offline provider with a persistent virtual clock and synthetic outcomes |
 | `auth.py`, `google.py` | Optional desktop OAuth, Keychain and the public REST adapter |
 | `macos.py` | Notifications and per-user launchd registration |

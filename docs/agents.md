@@ -4,6 +4,43 @@ Give **one process** responsibility for requesting a runtime. A person or an aut
 
 [Quick start](../README.md) · [Google setup](google.md) · [Recovery](google.md#recovery) · [Privacy](../SECURITY.md)
 
+## Use a browser GPU
+
+This checkout includes an experimental local bridge for GPUs. The v0.3 Alpha 2 release predates it. Both clients use the same skill. A remote-only agent needs an approved way to execute on the Mac. No SSH server or extra Radar OAuth grant is required.
+
+1. Install [Google's CLI 0.8.1](https://pypi.org/project/google-colab-cli/0.8.1/) in its own environment with `uv tool install google-colab-cli==0.8.1` if needed. Check the account with `colab sessions` in a private terminal. Use the same Google account in the browser. Leave any existing training client alone.
+2. Run `./scripts/install-skill.sh both` in this checkout. Start a new **local** Claude Code or Codex session.
+3. Connect a notebook to your GPU on the Colab website. In the Mac app choose **Agent → Find my GPU**. Verify the assignment, copy the prompt and paste it into **one** local chat. Alternatively, ask that agent to check your newly assigned GPU and report its memory. The agent can use the two commands below.
+
+```sh
+./colab-radar watch --once --source cli --gpu A100 --json
+# Use the task_id from the found result. Skip the watch if the app provided one.
+./colab-radar attach TASK_ID --yes --json
+```
+
+The Mac copy button runs `attach TASK_ID --check --json` first. This checks the pinned CLI version locally. It does not sign in, connect to the VM or run the hardware probe. Only `attach TASK_ID --yes` can establish the real link.
+
+Only authorize a runtime you own and recognize. If multiple assignments exist, use `discover` and repeat the one-shot watch with `--ref REF` for the selected device. If you cannot distinguish them, stop. A local CLI alias for the same endpoint also blocks attachment. Other machines and custom session files cannot be detected.
+
+Attachment checks the precise assignment, model, variant and memory shape. It runs a fixed `nvidia-smi` probe on that VM. The result must be `connected` with `agent_attached=true`. `client_memory_mib` reports the GPU memory at verification time. A kernel may be started on the existing machine. Files are shared on the VM, but Python variables in the browser may be absent.
+
+### Work on the same GPU
+
+Use `--yes` only for an authorized operation. These examples assume a local Python script that reads the input and writes a checkpoint under `/content`. No file is implicitly uploaded. Radar sends the script as a Python cell. It does not run a local Python file on your Mac.
+
+```sh
+./colab-radar upload TASK_ID ./samples.jsonl /content/samples.jsonl --yes --json
+./colab-radar exec TASK_ID --file ./train.py --timeout 3600 --output ./training.log --yes --json
+./colab-radar download TASK_ID /content/checkpoint.zip ./checkpoint.zip --yes --json
+./colab-radar detach TASK_ID --json
+```
+
+Use new filenames. The remote upload check is not atomic with other clients. Downloads and optional text logs use private local files. Keep logs private and avoid printing secrets. Use small transfers or split large artifacts into chunks. The CLI file client buffers data in memory. Checkpoint early and verify downloads before ending your runtime.
+
+**Recovery.** Use `status TASK_ID --json` to read `agent_operation` and `agent_result`. A completed script means its cell returned, not that a background training process finished. An interrupted operation may still be running even if the local record says `pending` or `unknown`. Check the notebook, logs and saved outputs before trying again. Every operation checks for the original assignment. A missing or changed assignment never triggers an allocation. A link blocks additional Radar jobs. If a link outlives the VM, detach locally. Detaching does not terminate a kernel, VM or billing. Stop the runtime in Colab when done.
+
+To rehearse without an account, add `--simulate` to the one-shot watch, attach and detach commands. The simulated device is synthetic. Script execution and file transfers are disabled in simulation.
+
 ## Get the result in the requesting thread
 
 The [Colab Radar skill](../skills/colab-radar/SKILL.md) runs the CLI from a trusted checkout. Optionally run `./scripts/install-skill.sh codex`, `./scripts/install-skill.sh claude` or `./scripts/install-skill.sh both`. This links the skill into `~/.agents/skills/colab-radar` or `~/.claude/skills/colab-radar` without overwriting another skill. Open a fresh session. To uninstall, remove only the links you installed. See [Codex skills](https://developers.openai.com/codex/skills/) and [Claude Code skills](https://code.claude.com/docs/en/skills).

@@ -66,7 +66,7 @@ struct RadarWindow: View {
         .alert(item: $model.consent, content: confirmation)
         .onAppear { model.refresh() }
         .onReceive(timer) { _ in
-            if model.pending && !model.demo && !model.settings && model.consent == nil && NSApp.isActive {
+            if (model.pending || model.canHandOff || model.linked) && !model.demo && !model.settings && model.consent == nil && NSApp.isActive {
                 model.refresh()
             }
         }
@@ -82,32 +82,40 @@ struct RadarWindow: View {
         VStack(spacing: 19) {
             Picker(t("Action", "操作"), selection: $model.mode) {
                 Text(t("Connect", "连接已有")).tag(Job.connect)
+                Text(t("Agent", "交给 AI")).tag(Job.agent)
                 Text(t("Watch", "等卡通知")).tag(Job.watch)
                 Text(t("Request", "限时申请")).tag(Job.request)
             }
             .pickerStyle(.segmented).labelsHidden().controlSize(.large)
             .onChange(of: model.mode) { value in
                 model.clearNote()
+                if value == .agent && model.family != "GPU" {
+                    model.family = "GPU"
+                    model.device = "A100"
+                }
                 if value == .request { model.minutes = min(model.minutes, 120) }
                 if value == .watch { model.minutes = max(model.minutes, 30) }
             }
             HStack {
-                Label(t("Accelerator", "加速器"), systemImage: "cpu").fontWeight(.medium)
+                Label(model.mode == .agent ? t("Browser GPU", "网页已分配的显卡") : t("Accelerator", "加速器"),
+                      systemImage: "cpu").fontWeight(.medium)
                 Spacer()
-                Picker(t("Type", "设备类型"), selection: $model.family) {
-                    Text("GPU").tag("GPU")
-                    Text("TPU").tag("TPU")
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 128)
-                    .onChange(of: model.family) { _ in
-                        model.device = model.choices[0]
-                        model.clearNote()
-                    }
+                if model.mode != .agent {
+                    Picker(t("Type", "设备类型"), selection: $model.family) {
+                        Text("GPU").tag("GPU")
+                        Text("TPU").tag("TPU")
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 128)
+                        .onChange(of: model.family) { _ in
+                            model.device = model.choices[0]
+                            model.clearNote()
+                        }
+                }
                 Picker(t("Model", "型号"), selection: $model.device) {
                     ForEach(model.choices, id: \.self) { Text($0).tag($0) }
                 }.labelsHidden().frame(width: 108)
                     .onChange(of: model.device) { _ in model.clearNote() }
             }
-            if model.mode != .connect {
+            if model.mode == .request || model.mode == .watch {
                 HStack {
                     Label(t("Wait limit", "最多等待"), systemImage: "clock").fontWeight(.medium)
                     Spacer()
@@ -121,14 +129,22 @@ struct RadarWindow: View {
                 }
             }
             switch model.mode {
-            case .connect:
+            case .connect, .agent:
                 if model.choicesForConnection.isEmpty {
-                    primary(t("Find & open in Colab", "查找并打开 Colab"), "arrow.up.right.square", model.start)
+                    if model.mode == .agent {
+                        primary(t("Find my GPU", "查找已分配的显卡"), "magnifyingglass", model.start)
+                        Text(t("Uses Colab CLI on this Mac. Sign in with the same Google account.",
+                               "通过本机 Colab CLI 查找，请使用与网页相同的 Google 账号。"))
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        primary(t("Find & open in Colab", "查找并打开 Colab"), "arrow.up.right.square", model.start)
+                    }
                 } else {
                     Menu(t("Choose a runtime", "选择实例")) {
                         ForEach(model.choicesForConnection, id: \.ref) { runtime in
                             Button("\(model.device) · \(runtime.shape) · \(runtime.ref.prefix(10))") {
-                                model.connect(runtime.ref)
+                                if model.mode == .agent { model.prepareHandoff(runtime.ref) }
+                                else { model.connect(runtime.ref) }
                             }
                         }
                     }.controlSize(.large)
@@ -156,9 +172,37 @@ struct RadarWindow: View {
                 } else if model.pending, let due = date(row.nextCheckAt), !model.demo {
                     Text(t("Next check ", "下次检查 ") + due.formatted(date: .omitted, time: .shortened))
                 } else {
+                    if let shape = row.shape, model.canHandOff || model.linked {
+                        Text(shape == "STANDARD" ? "Standard" : "High RAM")
+                        Text("·")
+                    }
                     Text(row.source == "cli" ? "Colab CLI" : "Radar API")
                 }
             }.foregroundStyle(.secondary)
+            if model.linked {
+                if let operation = model.lastOperation {
+                    Label(operation, systemImage: "terminal")
+                        .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Label(t("Use this task ID for scripts and files. Detach only unlinks this Mac.",
+                        "运行脚本、传输文件时使用上方任务号。解除关联不会停止计费。"),
+                      systemImage: "link")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if model.canHandOff {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(t("Hand off to Claude Code or Codex", "交给 Claude Code 或 Codex"), systemImage: "terminal")
+                        .font(.headline)
+                    Text(model.demo
+                        ? t("Try the hardware check without connecting to Colab.", "模拟核验型号和显存，不连接 Colab。")
+                        : t("Paste the prompt into one local chat to verify this GPU. Only continue if this is your runtime.",
+                            "确认是你刚拿到的实例后，把指令粘贴到一个本地对话。仅核验显卡，不会开始训练。"))
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 14) {
                 switch model.state {
                 case "waiting", "watching", "creating":
@@ -182,9 +226,24 @@ struct RadarWindow: View {
                     primary(t("Claim & open", "接手并打开"), "arrow.up.right.square") { model.consent = .claim }
                         .disabled(row.claimable != true)
                 case "found", "connected", "claimed":
-                    Button(t("New task", "新任务")) { model.reset() }
-                    primary(t("Open in Colab", "在 Colab 中打开"), "arrow.up.right.square") {
-                        model.perform(["open", id])
+                    if model.linked {
+                        Button(t("Detach", "解除关联")) { model.consent = .detach }
+                    } else {
+                        Button(t("New task", "新任务")) { model.reset() }
+                    }
+                    if model.canHandOff {
+                        Button(t("Open in Colab", "网页打开")) { model.perform(["open", id]) }
+                        if model.demo {
+                            primary(t("Simulate handoff", "模拟接手"), "terminal") {
+                                model.perform(["attach", id])
+                            }
+                        } else {
+                            primary(t("Copy agent prompt", "复制接手指令"), "doc.on.doc", model.copyHandoff)
+                        }
+                    } else {
+                        primary(t("Open in Colab", "在 Colab 中打开"), "arrow.up.right.square") {
+                            model.perform(["open", id])
+                        }
                     }
                 case "review", "protected":
                     if model.state == "protected" { Button(t("New task", "新任务")) { model.reset() } }
@@ -234,6 +293,10 @@ struct RadarWindow: View {
             title = t("Decline this runtime?", "放弃这个实例？")
             text = t(
                 "If confirmed idle, Radar will try to delete it and its files.", "确认空闲后，Radar 会尝试删除这个实例及其文件。")
+        case .detach:
+            title = t("Detach the local agent?", "解除本地关联？")
+            text = t("This forgets the local link. It does not stop training or billing. End the runtime in Colab.",
+                     "只解除本地关联。训练和计费可能仍在继续，请在 Colab 网页结束实例。")
         case .install, .manage: return Preferences.confirmation(item, model)
         }
         return Alert(

@@ -74,11 +74,12 @@ struct RadarScope: View {
         case "ready": return t("Ready to claim", "等待接手")
         case "claimed": return t("Claimed", "已接手")
         case "found": return t("Assignment found", "发现已有实例")
-        case "connected": return t("Connection reported", "已收到连接回报")
+        case "connected": return model.linked ? t("GPU verified", "显卡已核验") : t("Connection reported", "已收到连接回报")
         case "checking", "deleting": return t("Verifying release", "正在核对释放状态")
         case "review", "protected": return t("Check in Colab", "请在 Colab 中核对")
         default:
             switch model.mode {
+            case .agent: return t("Hand off a GPU", "让 AI 接手显卡")
             case .connect: return t("Connect to Colab", "连接到 Colab")
             case .watch: return t("Watch for a match", "等待设备分配")
             case .request: return t("Request a runtime", "限时申请实例")
@@ -87,6 +88,9 @@ struct RadarScope: View {
     }
 
     private var detail: String {
+        if model.linked, let memory = model.task?.clientMemoryMib {
+            return "\(memory) MiB  ·  " + t("End in Colab when done.", "用完后请在网页结束实例。")
+        }
         switch model.state {
         case "waiting":
             return t("Attempts", "已申请") + "  \(model.task?.attempts ?? 0) / \(model.task?.attemptLimit ?? 0)"
@@ -102,6 +106,7 @@ struct RadarScope: View {
             return t("Charges may continue. Check the runtime.", "实例可能仍在计费，请及时核对。")
         default:
             switch model.mode {
+            case .agent: return t("Use a GPU from Colab in Claude Code or Codex.", "在 Claude Code 或 Codex 中用同一台实例。")
             case .connect: return t("Open an assigned device in a notebook.", "用已有设备打开笔记本，不申请新实例。")
             case .watch: return t("Read only. Get a Mac notification.", "只读检查，发现设备后通知你。")
             case .request: return t("Allocation may use compute units.", "分配成功后可能开始消耗计算单元。")
@@ -117,7 +122,7 @@ struct RadarScope: View {
                     Color(red: 0.055, green: 0.265, blue: 0.28),
                 ],
                 startPoint: .leading, endPoint: .trailing)
-            Scope(bearing: model.showTask ? -33 : [-18.0, 25, -52][model.mode.rawValue], lit: model.showTask)
+            Scope(bearing: model.showTask ? -33 : [-18.0, 25, -52, 46][model.mode.rawValue], lit: model.showTask)
                 .frame(width: 238, height: 238)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .offset(x: 29)

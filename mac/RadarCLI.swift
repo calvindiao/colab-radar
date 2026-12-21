@@ -11,7 +11,10 @@ struct ResultRow: Decodable, Sendable {
         let matches: Bool
     }
     let gpus, tpus: [Assignment]?
-    let state, taskId, kind, source, errorCode, message: String?
+    let state, taskId, kind, source, errorCode, message, shape, operation: String?
+    let agentAttached: Bool?
+    let agentOperation, agentResult: String?
+    let clientMemoryMib, assignedCount: Int?
     let targets: [String]?
     let variant, accelerator, claimBy, nextCheckAt, waitUntil: String?
     let scans, attempts, attemptLimit, claimSecondsRemaining: Int?

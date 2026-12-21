@@ -89,10 +89,13 @@ class Store:
         with self.db:
             self.db.execute("UPDATE virtual_clock SET offset=offset+?", (seconds,))
 
-    @contextmanager
     def writer(self):
         """Serialize workers and CLI writers even between durable transitions."""
-        fd = os.open(self.root / "writer.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        return self.lock("writer.lock")
+
+    @contextmanager
+    def lock(self, name):
+        fd = os.open(self.root / name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

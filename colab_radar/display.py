@@ -28,6 +28,18 @@ ACTIONS = {
 }
 
 HINTS = {
+    "different_agent": "Resume the original agent thread. Only its local link can run this operation.",
+    "remote_exists": "That remote file already exists. Choose a new path.",
+    "attach_version": "Use the official google-colab-cli 0.8.1 installed via uv in a dedicated environment.",
+    "attach_consent": "Confirm this browser GPU and the requested operation with the user before using --yes.",
+    "attach_source": "Use a found GPU from watch --source cli. Do not attach an API, TPU or claimed task.",
+    "session_conflict": "Check the original client. The default CLI session store is in use or could not be verified.",
+    "gpu_unverified": "GPU model or memory could not be verified. Check the notebook before continuing.",
+    "not_attached": "No agent link for this task. Check status by ID.",
+    "invalid_file": "Check the local file, /content path and timeout. Downloads require a new file.",
+    "operation_unknown": "Outcome unknown. The task may still be running. Inspect Colab before retrying.",
+    "script_failed": "The remote script reported an error. Check its saved logs before retrying.",
+    "simulation_no_io": "Simulation verifies attach and detach only. No files or scripts were processed.",
     "cli_missing": "Install google-colab-cli and run colab sessions once, or select --source api.",
     "cli_untrusted": "Check the colab executable path, owner and permissions. Start a fresh watch after reinstalling.",
     "cli_timeout": "The Colab CLI timed out. Check its login and network before starting a new watch.",
@@ -101,7 +113,13 @@ HINTS = {
 
 def snapshot(task: Task, now: float) -> dict:
     action = ACTIONS[task.state]
-    if task.state == "ready" and now >= task.claim_by:
+    if task.attached:
+        action = "Agent linked. Use exec, upload or download by task ID. Detach locally and end the runtime in Colab."
+    elif task.state == "closed" and task.external_ref:
+        action = "Local link closed. The runtime may still be billed. End it in Colab."
+    elif task.state == "found" and task.source == "cli" and task.variant == "GPU":
+        action = "Verify the user's browser GPU before attach. Only the original client can end it."
+    elif task.state == "ready" and now >= task.claim_by:
         action = "Claim window closed. Release checks are pending."
     elif task.cancelling and task.state == "creating":
         action = "Stop requested. Still checking the original request for a late allocation."
@@ -112,6 +130,9 @@ def snapshot(task: Task, now: float) -> dict:
         "kind": task.kind,
         "source": task.source,
         "external": bool(task.external_ref),
+        "agent_attached": task.attached,
+        "agent_operation": task.agent_operation,
+        "agent_result": task.agent_result,
         "ref": task.external_ref,
         "shape": task.shape,
         "connection_reported_at": iso(task.confirmed_at),
@@ -210,6 +231,10 @@ def render(data, as_json=False):
         print(
             f"  {data['state'].upper()}  ·  {data['accelerator'] or '—'}  ·  {data['task_id']}  ·  {counter}"
         )
+        if data.get("agent_operation"):
+            print(f"  Last operation  {data['agent_operation']}  ·  {data['agent_result']}")
+        if data.get("operation") and data["operation"] != data.get("agent_operation"):
+            print(f"  {data['operation']} complete")
         if data.get("return_to"):
             print(f"  Agent  {data['return_to']}  ·  {data['return_status']}")
         if data.get("receive_timed_out"):

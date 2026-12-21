@@ -29,7 +29,7 @@ On `found`, use `./colab-radar handoff TASK_ID` in private to recheck the assign
 | `--source cli` (default) | Google's CLI | Runs `colab sessions` with a temporary session file. Uses the CLI backend setting or an explicit `COLAB_CLI_PUBLIC_API` preference from watch startup. |
 | `--source api` | Radar with management scope | Reads the [runtimes list](https://developers.google.com/colab/api/reference/rest/v1beta/runtimes/list) through the public API. Both discovery commands perform reads only. |
 
-The CLI adapter was tested with version 0.8.1. The CLI handles sign-in and may refresh its own credentials. Radar never reads its tokens or edits the training client's session list. The isolated list may show unnamed endpoints. Radar does not run a login prompt interactively. A denied request, timeout or unrecognized output stops the watch. Check the CLI login and version in a private terminal before retrying. Radar never switches backends to work around a refusal.
+The CLI adapter was tested with version 0.8.1. The CLI handles sign-in and may refresh its own credentials. Read-only discovery never reads proxy credentials or edits the training client's session list. The separate [agent bridge](agents.md#use-a-browser-gpu) uses a short-lived local CLI process for each authorized operation. The isolated list may show unnamed endpoints. Radar does not run a login prompt interactively. A denied request, timeout or unrecognized output stops the watch. Check the CLI login and version in a private terminal before retrying. Radar never switches backends to work around a refusal.
 
 ## Set up Radar OAuth
 

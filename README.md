@@ -8,6 +8,12 @@
 
 <img src="docs/assets/mac.png" alt="Colab Radar on macOS with Connect selected and an A100 GPU as the target" width="510">
 
+## Already have a GPU in your browser?
+
+**Local development preview.** This feature requires the current checkout. The linked v0.3 Alpha 2 archive has the earlier workflow. Use [Google Colab CLI 0.8.1](https://pypi.org/project/google-colab-cli/0.8.1/) with the same Google account and run `./scripts/install-skill.sh both`. Open a fresh local Claude Code or Codex session.
+
+Choose **Agent → Find my GPU** and paste the handoff prompt into one chat. Radar checks the actual model and memory on the assigned VM. You can then authorize individual scripts and file transfers. End the runtime in Colab when finished. [Setup, commands and recovery](docs/agents.md#use-a-browser-gpu).
+
 ## Try it offline
 
 The preview needs no Google sign-in and uses no compute units. Choose either the Mac window or the terminal.
@@ -35,6 +41,7 @@ If you already downloaded the ZIP, run just `./colab-radar demo` inside the extr
 | Mode | Use it when | What happens |
 | --- | --- | --- |
 | **Connect** | Colab already assigned a device | Checks your assignments and opens a blank notebook on a verified endpoint. No new runtime request. |
+| **Agent** | A browser GPU is ready | Prepare a local handoff. Verification and work require separate authorization. |
 | **Watch** | A browser or another client is requesting a device | Checks every 5 minutes and notifies you on a match. The original client remains responsible for the runtime. |
 | **Request** | You want Radar to request a device | Requires management access, a healthy Mac worker and confirmation for this task. A ready runtime has a 10-minute claim window. |
 
@@ -80,7 +87,7 @@ Review the [supervised live workflow](docs/google.md#supervised-live-test-only) 
 
 ## Project status
 
-This alpha ships as source code. We tested the Mac window in offline mode. Automated tests cover handoff and cleanup with simulated runtimes. We have checked CLI discovery, Google sign-in, Keychain reuse, GPU and TPU eligibility, and Mac notification submission on macOS. A complete live allocation, same-runtime browser attachment and cleanup still need supervised testing. Radar does not upload code or run workloads on your behalf.
+This alpha ships as source code. We tested the Mac window in offline mode. Automated tests cover handoff and cleanup with simulated runtimes. We have checked CLI discovery, Google sign-in, Keychain reuse, GPU and TPU eligibility, and Mac notification submission on macOS. A complete live allocation, same-runtime browser attachment and cleanup still need supervised testing. The new agent bridge has been tested offline with simulated services. Only explicit commands transfer files or run scripts.
 
 [Contributing and tests](CONTRIBUTING.md) · [Security](SECURITY.md) · [Google Colab FAQ](https://research.google.com/colaboratory/faq.html)
 

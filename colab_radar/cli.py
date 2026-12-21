@@ -10,7 +10,7 @@ import time
 from contextlib import closing, nullcontext
 from pathlib import Path
 
-from . import __version__, auth, macos, notebook, observe, relay
+from . import __version__, attach, auth, macos, notebook, observe, relay
 from .colab_cli import ColabCLI
 from .display import HINTS, render, snapshot
 from .domain import CLAIM_SECONDS, Fault, Runtime, Task, iso, targets, validate_limits
@@ -111,6 +111,38 @@ def parser():
         cmd.add_argument("task_id")
         if name == "resolve":
             cmd.add_argument("--confirmed-gone", action="store_true", required=True)
+    for name, label in (
+        ("attach", "verify the GPU on a browser assignment and link a local agent"),
+        ("exec", "execute one local Python script on an attached GPU"),
+        ("upload", "copy one local file to /content on an attached GPU"),
+        ("download", "save one file from /content to a new local file"),
+        ("detach", "unlink an agent locally, leaving the browser runtime running"),
+    ):
+        cmd = add(name, label)
+        cmd.add_argument("task_id")
+        if name != "detach":
+            flags = cmd.add_mutually_exclusive_group() if name == "attach" else cmd
+            if name == "attach":
+                flags.add_argument(
+                    "--check",
+                    action="store_true",
+                    help="check the pinned local CLI version only, without connecting",
+                )
+            flags.add_argument(
+                "--yes", action="store_true", help="authorize this one operation on the selected GPU"
+            )
+        if name == "exec":
+            cmd.add_argument("--file", dest="local", type=Path, required=True, help="local .py file")
+            cmd.add_argument(
+                "--output", type=Path, help="save the script text output to a new private file"
+            )
+            cmd.add_argument("--timeout", type=int, default=300, help="script timeout in seconds (1–21600)")
+        if name == "upload":
+            cmd.add_argument("local", type=Path)
+            cmd.add_argument("remote")
+        if name == "download":
+            cmd.add_argument("remote")
+            cmd.add_argument("local", type=Path)
     add("advance", "move a simulation forward and run one check").add_argument("seconds", type=int)
     add("reset-demo", "close the current simulated record without touching Google")
     login = add("login", "authorize your own desktop OAuth client in a browser")
@@ -500,6 +532,18 @@ def _dispatch(args):
             args.route = relay.route_for(args.return_to, args.simulate)
             if args.route and args.return_to != "caller" and not args.simulate:
                 relay.contact(args.route)
+        if cmd in ("attach", "detach", "exec", "upload", "download"):
+            # Long scripts must not hold the worker's writer lock. A linked
+            # task occupies the single active slot until an explicit detach.
+            with db.lock("agent.lock"):
+                with db.writer() if cmd in ("attach", "detach") else nullcontext():
+                    task = attach.perform(db, args)
+                return {
+                    **snapshot(task, db.now()),
+                    "operation": "check" if cmd == "attach" and args.check else cmd,
+                    "creates_runtime": False,
+                    "releases_runtime": False,
+                }
         if cmd == "receive":
             task, timed_out = relay.receive(db, args.task_id, args.timeout)
             return {**snapshot(task, db.now()), "receive_timed_out": timed_out}
@@ -520,7 +564,8 @@ def _dispatch(args):
             return None
         if cmd == "status":
             try:
-                return snapshot(db.task(args.task_id), db.now())
+                active = db.current() if args.task_id is None else None
+                return snapshot(active or db.task(args.task_id), db.now())
             except Fault as exc:
                 if exc.code != "task_not_found" or args.task_id is not None:
                     raise

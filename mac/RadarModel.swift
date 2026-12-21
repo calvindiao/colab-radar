@@ -1,8 +1,8 @@
 import SwiftUI
 
-enum Job: Int { case connect, watch, request }
+enum Job: Int { case connect, watch, request, agent }
 enum Consent: String, Identifiable {
-    case request, claim, release, install, manage
+    case request, claim, release, install, manage, detach
     var id: String { rawValue }
 }
 
@@ -35,6 +35,28 @@ final class RadarModel: ObservableObject {
     func t(_ en: String, _ zh: String) -> String { chinese ? zh : en }
     var state: String { task?.state ?? "idle" }
     var cancelling: Bool { state == "creating" && task?.cancelling == true }
+    var canHandOff: Bool {
+        state == "found" && task?.kind == "watch" && task?.source == "cli" && task?.variant == "GPU"
+    }
+    var linked: Bool { task?.agentAttached == true }
+    var lastOperation: String? {
+        guard let op = task?.agentOperation, let result = task?.agentResult else { return nil }
+        let label: String
+        switch op {
+        case "exec": label = t("Script", "脚本")
+        case "upload": label = t("Upload", "上传")
+        case "download": label = t("Download", "下载")
+        default: return nil
+        }
+        let detail: String
+        switch result {
+        case "pending": detail = t("Awaiting result", "等待结果")
+        case "completed": detail = t("Completed", "已完成")
+        case "failed": detail = t("Failed. Check your agent chat.", "失败，请查看对话")
+        default: detail = t("Unknown. Check Colab before retrying.", "结果未知，请先核对 Colab")
+        }
+        return label + "  ·  " + detail
+    }
     var pending: Bool { ["watching", "waiting", "creating", "checking", "deleting", "ready"].contains(state) }
     var showTask: Bool { pending || ["review", "protected", "claimed", "connected", "found"].contains(state) }
     var selected: String { showTask ? task?.accelerator ?? task?.targets?.first ?? device : device }
@@ -71,7 +93,14 @@ final class RadarModel: ObservableObject {
 
     func explain(_ code: String, _ fallback: String?) -> String {
         switch code {
+        case "attach_version", "cli_untrusted":
+            return t("Use google-colab-cli 0.8.1 installed with uv. Then find your GPU again.",
+                     "请用 uv 安装 google-colab-cli 0.8.1，再重新查找显卡。")
         case "cli_login", "cli_unavailable", "cli_missing":
+            if mode == .agent || canHandOff {
+                return t("Use google-colab-cli 0.8.1 and sign in with colab sessions on this Mac.",
+                         "接手需要本机的 google-colab-cli 0.8.1，请在终端运行 colab sessions 登录。")
+            }
             return t(
                 "Sign in with colab sessions, or choose Radar API in Settings.",
                 "请在终端运行 colab sessions 登录，或在设置中选择 Radar API。")
@@ -97,6 +126,10 @@ final class RadarModel: ObservableObject {
             return t("Colab could not allocate the requested device.", "本次未能分配到目标设备。")
         case "rate_limit":
             return t("Rate limited. Check the task before retrying.", "触发限流，请查看当前任务，避免重复申请。")
+        case "different_agent":
+            return t("Return to the original agent chat.", "请回到接手这张卡的对话。")
+        case "session_conflict":
+            return t("Check the existing Colab CLI session.", "请检查已有的 Colab CLI 会话。")
         case "runtime_changed":
             return t("The original runtime has changed. Recheck in Colab.", "原实例已变化，请在 Colab 中核对。")
         case "already_running", "busy":
@@ -156,7 +189,10 @@ final class RadarModel: ObservableObject {
             let changed = task?.state != row.state || task?.taskId != row.taskId
             task = row
             if changed { clearNote() }
-            if row.state == "expired" && (!quiet || changed) {
+            if row.state == "closed" && row.kind == "watch" && changed {
+                note = demo ? t("Demo finished.", "体验结束。") :
+                    t("Agent unlinked. End the runtime in Colab to stop charges.", "已解除关联。请在 Colab 中结束实例以停止计费。")
+            } else if row.state == "expired" && (!quiet || changed) {
                 note =
                     row.kind == "watch"
                     ? t("No matching assignment found.", "没有发现已分配的匹配设备。")
@@ -178,6 +214,82 @@ final class RadarModel: ObservableObject {
 
     func refresh() { perform(["status"], quiet: true) }
 
+    /// Only discover assignments here. The selected agent runs the probe after consent.
+    func prepareHandoff(_ ref: String? = nil) {
+        guard !busy, family == "GPU" else { return }
+        busy = true
+        clearNote()
+        let gpu = device
+        let offline = demo
+        let selection = ["--source", "cli", "--gpu", gpu] + (offline ? ["--scenario", "all"] : [])
+        Task {
+            defer { busy = false }
+            do {
+                var target = ref
+                if target == nil {
+                    let list = try await RadarCLI.run(["discover"] + selection, demo: offline)
+                    if list.errorCode != nil { apply(list, action: "discover", quiet: false); return }
+                    let matches = (list.gpus ?? []).filter { $0.matches }
+                    guard let first = matches.first else {
+                        note = t("No matching GPU. Connect a notebook in Colab first.",
+                                 "没有找到匹配的显卡，请先在 Colab 网页连接笔记本。")
+                        return
+                    }
+                    if matches.count > 1 || (!offline && (list.assignedCount ?? 0) > 1) {
+                        choicesForConnection = matches
+                        note = t("Check the device and reference. Only select a GPU you recognize.",
+                                 "请核对设备和编号，只选择你能确认归属的实例。")
+                        return
+                    }
+                    target = first.ref
+                }
+                guard let target else { return }
+                let result = try await RadarCLI.run(["watch", "--once", "--ref", target] + selection, demo: offline)
+                apply(result, action: "watch", quiet: false)
+            } catch {
+                warning = true
+                note = t("Cannot read Radar. Check your local installation.", "请检查 Radar 本地安装。")
+            }
+        }
+    }
+
+    func copyHandoff() {
+        guard !busy, !demo, canHandOff, let id = task?.taskId,
+            id.range(of: "^[a-f0-9]{10}$", options: .regularExpression) != nil,
+            selected.range(of: "^[A-Z][A-Z0-9_-]{0,23}$", options: .regularExpression) != nil else { return }
+        busy = true
+        clearNote()
+        Task {
+            defer { busy = false }
+            do {
+                let row = try await RadarCLI.run(["attach", id, "--check"], demo: false)
+                guard row.errorCode == nil, row.operation == "check", row.taskId == id,
+                    row.state == "found", row.accelerator == selected, row.agentAttached == false else {
+                    warning = true
+                    note = explain(row.errorCode ?? "runtime_changed", row.message)
+                    return
+                }
+                writePrompt(id)
+            } catch {
+                warning = true
+                note = t("Cannot check the local CLI. Refresh before trying again.", "无法检查本机 CLI，请刷新后再试。")
+            }
+        }
+    }
+
+    private func writePrompt(_ id: String) {
+        let prompt = t(
+            "Use the local colab-radar skill on this Mac. I authorize attaching to my browser \(selected) for task \(id) and verifying the model and memory only. Check the exact task first. Do not allocate, release, transfer files or start training.",
+            "用这台 Mac 上的 colab-radar 技能，先核对任务 \(id)。我授权你接手我在网页上分配的 \(selected)，只核验型号和显存。不要申请或释放实例，不传文件，不开始训练。")
+        let board = NSPasteboard.general
+        board.clearContents()
+        let ok = board.setString(prompt, forType: .string)
+        warning = !ok
+        note = ok ? t("Copied. Paste into one local Claude Code or Codex chat.",
+                      "已复制。请粘贴到本机 Claude Code 或 Codex 的一个对话中。")
+                  : t("Could not copy the prompt.", "无法复制，请重试。")
+    }
+
     func connect(_ ref: String? = nil) {
         let selection = ref.map { ["--ref", $0] } ?? []
         let deviceArgs = ["--" + family.lowercased(), device]
@@ -188,6 +300,8 @@ final class RadarModel: ObservableObject {
     func start() {
         let pair = ["--" + family.lowercased(), device]
         switch mode {
+        case .agent:
+            prepareHandoff()
         case .connect:
             connect()
         case .watch:
@@ -213,6 +327,9 @@ final class RadarModel: ObservableObject {
         case .request: request()
         case .install: perform(["agent", "install"])
         case .manage: perform(["login", "--manage"])
+        case .detach:
+            guard let id = task?.taskId, linked else { return }
+            perform(["detach", id])
         case .claim, .release:
             guard let id = task?.taskId else { return }
             perform([action.rawValue, id], thenOpen: action == .claim)

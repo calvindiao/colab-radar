@@ -176,6 +176,16 @@ class Task:
     variant: str = "GPU"
     return_to: Optional[str] = None
     return_status: Optional[str] = None
+    # Private Jupyter continuity values. Never put either in a public view.
+    agent_kernel: Optional[str] = None
+    agent_session: Optional[str] = None
+    agent_owner: Optional[str] = None
+    agent_operation: Optional[str] = None
+    agent_result: Optional[str] = None
+
+    @property
+    def attached(self) -> bool:
+        return self.state == "connected" and bool(self.agent_kernel and self.agent_session)
 
     def awaiting_result(self, now: float) -> bool:
         # After wake, an expired ready record is waiting for cleanup, not a claim.
@@ -185,7 +195,7 @@ class Task:
 
     @property
     def active(self) -> bool:
-        return self.state in ACTIVE or (self.state == "found" and self.next_at is not None)
+        return self.attached or self.state in ACTIVE or (self.state == "found" and self.next_at is not None)
 
 
 @dataclass
